@@ -117,10 +117,28 @@ export class Scene {
     if (fit) this.fit();
   }
 
+  // ---------------------------------------------------------------- view: fit, zoom, pan
   fit() {
     const bb = this.root.getBBox();
     const pad = 48;
-    this.svg.setAttribute('viewBox', `${bb.x - pad} ${bb.y - pad} ${bb.width + pad * 2} ${bb.height + pad * 2}`);
+    this.home = { x: bb.x - pad, y: bb.y - pad, w: bb.width + pad * 2, h: bb.height + pad * 2 };
+    this.setView({ ...this.home });
+  }
+
+  setView(v) {
+    this.view = v;
+    this.svg.setAttribute('viewBox', `${v.x.toFixed(1)} ${v.y.toFixed(1)} ${v.w.toFixed(1)} ${v.h.toFixed(1)}`);
+  }
+
+  /** Zoom by factor f (>1 = zoom in) keeping the picture point under (clientX, clientY) still. */
+  zoom(f, clientX, clientY) {
+    const v = this.view;
+    const base = this.home ?? v;
+    const nw = Math.min(base.w * 4, Math.max(base.w / 8, v.w / f));
+    const k = nw / v.w;
+    const r = this.svg.getBoundingClientRect();
+    const p = new DOMPoint(clientX ?? r.left + r.width / 2, clientY ?? r.top + r.height / 2).matrixTransform(this.svg.getScreenCTM().inverse());
+    this.setView({ x: p.x - (p.x - v.x) * k, y: p.y - (p.y - v.y) * k, w: v.w * k, h: v.h * k });
   }
 
   // ---------------------------------------------------------------- links
@@ -268,7 +286,28 @@ export class Scene {
 
   listen() {
     let pending = false;
+    // wheel or trackpad pinch zooms around the pointer
+    this.svg.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      this.zoom(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX, e.clientY);
+    }, { passive: false });
+    // dragging empty canvas pans; a click on empty canvas closes the inspector
+    this.svg.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || this.drag || e.target.closest('.device, .link, .label, .link-tag')) return;
+      try { this.svg.setPointerCapture(e.pointerId); } catch { /* synthetic */ }
+      this.pan = { start: [e.clientX, e.clientY], view: { ...this.view }, scale: 1 / this.svg.getScreenCTM().a, moved: false };
+    });
     this.svg.addEventListener('pointermove', (e) => {
+      const pn = this.pan;
+      if (pn) {
+        const dx = e.clientX - pn.start[0];
+        const dy = e.clientY - pn.start[1];
+        if (!pn.moved && Math.hypot(dx, dy) < 4) return;
+        pn.moved = true;
+        this.svg.classList.add('panning');
+        this.setView({ ...pn.view, x: pn.view.x - dx * pn.scale, y: pn.view.y - dy * pn.scale });
+        return;
+      }
       const g = this.drag;
       if (!g) return;
       if (!g.moved && Math.hypot(e.clientX - g.start[0], e.clientY - g.start[1]) < 4) return;
@@ -282,6 +321,13 @@ export class Scene {
       }
     });
     const end = (e) => {
+      if (this.pan) {
+        const moved = this.pan.moved;
+        this.pan = null;
+        this.svg.classList.remove('panning');
+        if (!moved) this.onPick(null);
+        return;
+      }
       const g = this.drag;
       if (!g) return;
       this.drag = null;

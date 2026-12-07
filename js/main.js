@@ -3,8 +3,8 @@
 
 import { Scene } from './scene.js';
 import { Sim } from './sim.js';
-import { Inspector, SCENARIOS } from './inspector.js';
-import { registerRead } from './protocols/i2c.js';
+import { Inspector } from './inspector.js';
+import { SPECS } from './protocols/index.js';
 import { DEVICES, HOME } from './world.js';
 
 const $ = (s) => document.querySelector(s);
@@ -17,9 +17,18 @@ try {
 } catch { /* a broken save just means the default layout */ }
 const saveLayout = () => localStorage.setItem(STORE, JSON.stringify(Object.fromEntries(DEVICES.map((d) => [d.id, d.at]))));
 
-const sim = new Sim((opts) => registerRead({ register: 0x00, data: [0x19, 0x60], ...opts }));
-Object.assign(sim.options, SCENARIOS[0].options);
-sim.reset();
+// one playback per live link; they all play together
+const sims = new Map(Object.entries(SPECS).map(([id, spec]) => {
+  const sim = new Sim(spec.make);
+  sim.scenario = 'ok';
+  sim.options = { ...spec.scenarios[0].options };
+  sim.reset();
+  return [id, sim];
+}));
+const all = () => [...sims.values()];
+const anyPlaying = () => all().some((s) => s.playing);
+/** The link that Step and Restart act on: the one being inspected, else I2C. */
+const focus = () => sims.get(scene.selected?.type === 'link' && sims.has(scene.selected.id) ? scene.selected.id : 'i2c');
 
 const pick = (sel) => {
   scene.select(sel);
@@ -32,12 +41,13 @@ const scene = new Scene($('#world'), {
 });
 
 const inspector = new Inspector($('#inspector'), {
-  getSim: () => sim,
-  scenario: 'ok',
+  getSim: (id) => sims.get(id),
   onClose: () => pick(null),
   onPick: pick,
-  onScenario: (id) => {
-    Object.assign(sim.options, SCENARIOS.find((s) => s.id === id).options);
+  onScenario: (linkId, id) => {
+    const sim = sims.get(linkId);
+    sim.scenario = id;
+    sim.options = { ...SPECS[linkId].scenarios.find((s) => s.id === id).options };
     sim.reset();
     inspector.render();
     if (!sim.playing) sim.play();
@@ -51,16 +61,14 @@ const playBtn = $('#play');
 const speedBtn = $('#speed');
 
 function render() {
-  const { step } = sim.current();
-  const live = sim.t < sim.tl.duration && step && step.t1 > sim.t - 2;
-  const talking = live ? (step.by === 'mcu' ? 'from' : 'to') : '';
-  // I2C wires: SCL is always driven by MCU A; SDA by whoever is talking
-  scene.drawWave('i2c', sim.tl, sim.t, [
-    { level: (t) => t.scl, driver: (t) => (t.talker ? 'from' : null), active: () => '', clock: true },
-    { level: (t) => t.sda, driver: (t) => (t.talker === 'mcu' ? 'from' : t.talker === 'sensor' ? 'to' : null), active: () => talking },
-  ]);
+  for (const [id, sim] of sims) {
+    const { step } = sim.current();
+    const live = sim.t < sim.tl.duration && step && step.t1 > sim.t - 2;
+    const talking = live ? (step.by === 'mcu' ? 'from' : 'to') : '';
+    scene.drawWave(id, sim.tl, sim.t, SPECS[id].signals(sim.tl, talking));
+  }
   inspector.update();
-  const playing = sim.playing && sim.stopAt === null;
+  const playing = all().some((s) => s.playing && s.stopAt === null);
   playBtn.setAttribute('aria-pressed', String(playing));
   playBtn.title = playing ? 'Pause (space)' : 'Play (space)';
 }
@@ -68,28 +76,36 @@ function render() {
 let raf = 0;
 let last = 0;
 function frame(now) {
-  sim.advance(Math.min(0.1, (now - last) / 1000));
+  const dt = Math.min(0.1, (now - last) / 1000);
+  for (const s of all()) s.advance(dt);
   last = now;
   render();
-  raf = sim.playing ? requestAnimationFrame(frame) : 0;
+  raf = anyPlaying() ? requestAnimationFrame(frame) : 0;
 }
 function kick() {
   render();
-  if (!raf && sim.playing) {
+  if (!raf && anyPlaying()) {
     last = performance.now();
     raf = requestAnimationFrame(frame);
   }
 }
 
-playBtn.addEventListener('click', () => { if (sim.playing && sim.stopAt === null) sim.pause(); else sim.play(); kick(); });
-$('#step').addEventListener('click', () => { sim.step(); kick(); });
-$('#restart').addEventListener('click', () => { sim.t = 0; kick(); });
+playBtn.addEventListener('click', () => {
+  const playing = all().some((s) => s.playing && s.stopAt === null);
+  for (const s of all()) if (playing) s.pause(); else s.play();
+  kick();
+});
+$('#step').addEventListener('click', () => { for (const s of all()) s.pause(); focus().step(); kick(); });
+$('#restart').addEventListener('click', () => { focus().t = 0; kick(); });
 speedBtn.addEventListener('click', () => {
-  sim.speed = SPEED_ORDER[(SPEED_ORDER.indexOf(sim.speed) + 1) % SPEED_ORDER.length];
-  speedBtn.dataset.speed = sim.speed;
-  speedBtn.title = `Speed: ${sim.speed}`;
+  const next = SPEED_ORDER[(SPEED_ORDER.indexOf(focus().speed) + 1) % SPEED_ORDER.length];
+  for (const s of all()) s.speed = next;
+  speedBtn.dataset.speed = next;
+  speedBtn.title = `Speed: ${next}`;
 });
 $('#fit').addEventListener('click', () => scene.fit());
+$('#zoom-in').addEventListener('click', () => scene.zoom(1.25));
+$('#zoom-out').addEventListener('click', () => scene.zoom(0.8));
 $('#reset').addEventListener('click', () => {
   for (const d of DEVICES) d.at = [...HOME[d.id]];
   localStorage.removeItem(STORE);
@@ -102,11 +118,14 @@ document.addEventListener('keydown', (e) => {
   if (e.key === ' ' && !e.target.closest('button, [role="button"]')) { e.preventDefault(); playBtn.click(); }
   else if (e.key === 'ArrowRight') { e.preventDefault(); $('#step').click(); }
   else if (e.key === 'Escape') pick(null);
+  else if (e.key === '+' || e.key === '=') scene.zoom(1.25);
+  else if (e.key === '-') scene.zoom(0.8);
+  else if (e.key === '0') scene.fit();
 });
-document.addEventListener('visibilitychange', () => { if (document.hidden && sim.playing) { sim.pause(); render(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden && anyPlaying()) { for (const s of all()) s.pause(); render(); } });
 
-if (!matchMedia('(prefers-reduced-motion: reduce)').matches) sim.play();
+if (!matchMedia('(prefers-reduced-motion: reduce)').matches) for (const s of all()) s.play();
 kick();
 
-// handy from the browser console: protocolWorld.sim.t = 40; protocolWorld.render()
-window.protocolWorld = { sim, render, scene };
+// handy from the browser console: protocolWorld.sims.get('spi').t = 40; protocolWorld.render()
+window.protocolWorld = { sims, render, scene };

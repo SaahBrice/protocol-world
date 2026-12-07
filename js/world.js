@@ -16,7 +16,7 @@ export const PROTOCOLS = {
 export const DEVICES = [
   { id: 'temp', icon: 'temp', name: 'Temperature sensor', tag: 'TEMP', kind: 'sensor', at: [-2.4, -4.6], size: [1.3, 1.3, 0.35],
     role: 'I2C target at address 0x48. It measures the air and keeps the result in register 0x00.' },
-  { id: 'imu', icon: 'imu', name: 'Motion sensor (IMU)', tag: 'IMU', kind: 'sensor', at: [0, 0], size: [1.3, 1.3, 0.35],
+  { id: 'imu', icon: 'imu', name: 'Motion sensor (IMU)', tag: 'IMU', kind: 'sensor', at: [-2.6, 0.2], size: [1.3, 1.3, 0.35],
     role: 'Accelerometer and gyroscope. Talks SPI because it has a lot of data to send, fast.' },
   { id: 'gps', icon: 'gps', name: 'GPS module', tag: 'GPS', kind: 'sensor', at: [0, 3.2], size: [1.5, 1.5, 0.35],
     role: 'Sends position sentences as text over UART, once per second.' },
@@ -42,7 +42,7 @@ const w = (name, dir) => ({ name, dir });
 export const LINKS = [
   { id: 'i2c', from: 'mcuA', to: 'temp', protocol: 'i2c', duplex: 'half', live: true,
     wires: [w('SCL', 'fwd'), w('SDA', 'both')] },
-  { id: 'spi', from: 'mcuA', to: 'imu', protocol: 'spi', duplex: 'full',
+  { id: 'spi', from: 'mcuA', to: 'imu', protocol: 'spi', duplex: 'full', live: true,
     wires: [w('SCK', 'fwd'), w('MOSI', 'fwd'), w('MISO', 'back'), w('CS', 'fwd')] },
   { id: 'uart-gps', from: 'gps', to: 'mcuA', protocol: 'uart', duplex: 'simplex', wires: [w('TX', 'fwd')] },
   { id: 'uart-ab', from: 'mcuA', to: 'mcuB', protocol: 'uart', duplex: 'full', wires: [w('TX', 'fwd'), w('RX', 'back')] },

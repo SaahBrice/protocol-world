@@ -2,11 +2,13 @@
 // Links get tabs (Bits, Waveform, Packet, Errors); devices and future links get one view.
 
 import { LINKS, PROTOCOLS, DUPLEX, device } from './world.js';
-import { hex } from './protocols/i2c.js';
+import { SPECS } from './protocols/index.js';
 
 const PX = 5;                       // waveform: pixels per tick
-const ROW = { band: 6, scl: 44, sda: 84 };
-const HIGH = 18;
+const BAND = 6;                     // field band at the top
+const FIRST = 44;                   // first signal row
+const PITCH = 38;                   // distance between rows
+const HIGH = 16;
 const ARROW = { simplex: '→', half: '↔', full: '⇄' };
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -19,20 +21,14 @@ const ICONS = {
 };
 const icon = (name) => `<svg viewBox="0 0 16 16" aria-hidden="true">${ICONS[name]}</svg>`;
 
-export const SCENARIOS = [
-  { id: 'ok', label: 'Normal read', tag: 'ACK', options: { present: true, address: 0x48 } },
-  { id: 'unplugged', label: 'Sensor unplugged', tag: 'NACK', options: { present: false, address: 0x48 } },
-  { id: 'wrong', label: 'Wrong address 0x49', tag: 'NACK', options: { present: false, address: 0x49 } },
-];
-
 export class Inspector {
-  constructor(win, { onClose, onPick, onScenario, getSim, scenario }) {
+  /** getSim(linkId) returns the playback of a live link (its timeline, time and scenario). */
+  constructor(win, { onClose, onPick, onScenario, getSim }) {
     this.win = win;
     this.onClose = onClose;
     this.onPick = onPick;
     this.onScenario = onScenario;
-    this.getSim = getSim;
-    this.scenario = scenario;
+    this.simOf = getSim;
     this.sel = null;
     this.tab = 'bits';
     this.lastStep = -2;
@@ -64,6 +60,15 @@ export class Inspector {
     this.win.style.left = `${Math.max(8, Math.min(host.width - w - 8, x))}px`;
     this.win.style.top = `${Math.max(8, Math.min(host.height - h - 8, y))}px`;
   }
+
+  /** The live link being inspected, if any. */
+  get live() {
+    const l = this.sel?.type === 'link' ? LINKS.find((x) => x.id === this.sel.id) : null;
+    return l?.live ? l : null;
+  }
+
+  getSim() { return this.simOf(this.live.id); }
+  get spec() { return SPECS[this.live.id]; }
 
   /** Open for a selection, next to the screen rectangle `near`. */
   open(sel, near) {
@@ -110,7 +115,7 @@ export class Inspector {
     this.win.querySelector('.w-close').addEventListener('click', () => this.onClose());
     for (const b of this.win.querySelectorAll('[data-tab]')) b.addEventListener('click', () => { this.tab = b.dataset.tab; this.lastStep = -2; this.render(); });
     for (const b of this.win.querySelectorAll('[data-pick]')) b.addEventListener('click', () => { const [type, id] = b.dataset.pick.split(':'); this.onPick({ type, id }); });
-    for (const b of this.win.querySelectorAll('[data-scenario]')) b.addEventListener('click', () => { this.scenario = b.dataset.scenario; this.onScenario(this.scenario); });
+    for (const b of this.win.querySelectorAll('[data-scenario]')) b.addEventListener('click', () => this.onScenario(this.live.id, b.dataset.scenario));
     this.update(true);
   }
 
@@ -136,89 +141,94 @@ export class Inspector {
     <p class="soon">Animation coming soon</p>`;
   }
 
+  key(extra = '') {
+    const k = this.spec.key;
+    return `<div class="key"><span class="k mcu"></span>${k.from} <span class="k sensor"></span>${k.to}${extra}</div>`;
+  }
+
   /** Every byte of the conversation as a row of bit cells, filling in as it happens. */
   bitsView() {
     const tl = this.getSim().tl;
     const rows = [];
     let row = null;
     tl.fields.forEach((f, i) => {
-      if (f.kind === 'start' || f.kind === 'stop') { rows.push(`<div class="cond" data-field="${i}">${f.name === 'S' ? 'START' : f.name === 'Sr' ? 'REPEATED START' : 'STOP'}</div>`); return; }
-      if (f.kind === 'address' || f.kind === 'register' || f.kind === 'data') {
-        row = { label: f.kind === 'address' ? 'ADDR' : f.kind === 'register' ? 'REG' : 'DATA', cells: [], value: f.kind === 'address' ? null : f.value, addr: f.kind === 'address' ? f.value : null };
-        rows.push(row);
+      if (f.kind === 'start' || f.kind === 'stop') {
+        rows.push(`<div class="cond" data-field="${i}">${esc(f.label === 'S' ? 'START' : f.label === 'Sr' ? 'REPEATED START' : f.label === 'P' ? 'STOP' : f.label)}</div>`);
+        row = null;
+        return;
       }
-      if (!row || typeof row === 'string') return;
-      if (f.kind === 'rw') row.rw = f.value;
+      if (f.row) { row = { tag: f.tag, cells: [], head: f }; rows.push(row); }
+      if (!row) return;
       f.bits.forEach((_, b) => row.cells.push({ field: i, bit: b, by: f.by, kind: f.kind }));
-      if (f.kind === 'ack') row.done = true;
     });
     const html = rows.map((r) => {
       if (typeof r === 'string') return r;
       const cells = r.cells.map((c) => `<span class="cell ${c.kind} by-${c.by}" data-cell="${c.field}:${c.bit}"></span>`).join('');
-      const val = r.addr !== null ? `${hex(r.addr)} ${r.rw ? 'R' : 'W'}` : hex(r.value);
-      return `<div class="byte"><span class="tag">${r.label}</span><span class="cells">${cells}</span><span class="hex">${val}</span></div>`;
+      return `<div class="byte" style="--n:${r.cells.length}"><span class="tag">${esc(r.tag)}</span><span class="cells">${cells}</span><span class="hex">${esc(r.head.display)}</span></div>`;
     }).join('');
-    return `<div class="bytes">${html}</div>
-      <div class="key"><span class="k mcu"></span>MCU <span class="k sensor"></span>Sensor <span class="k ack"></span>ACK bit</div>
-      <p class="step" data-step></p>`;
+    const hasAck = tl.fields.some((f) => f.kind === 'ack');
+    return `<div class="bytes">${html}</div>${this.key(hasAck ? ' <span class="k ack"></span>ACK bit' : '')}<p class="step" data-step></p>`;
   }
 
+  /** A logic analyzer: one row per wire, coloured by who drives it, fields on top. */
   waveView() {
     const tl = this.getSim().tl;
+    const rows = this.spec.rows;
     const w = tl.duration * PX;
-    const y = (row, level) => row + (level ? 0 : HIGH);
-    let scl = '';
-    tl.ticks.forEach((t, i) => { scl += `${i ? 'L' : 'M'}${i * PX},${y(ROW.scl, t.scl)} L${(i + 1) * PX},${y(ROW.scl, t.scl)} `; });
-    let sda = '';
-    let run = null;
-    tl.ticks.forEach((t, i) => {
-      const who = t.talker === 'sensor' ? 'sensor' : 'mcu';
-      if (!run || run.who !== who) {
-        if (run) sda += `<path class="tr ${run.who}" d="${run.d}"/>`;
-        const prev = i ? tl.ticks[i - 1].sda : t.sda;
-        run = { who, d: `M${i * PX},${y(ROW.sda, prev)} ` };
-      }
-      run.d += `L${i * PX},${y(ROW.sda, t.sda)} L${(i + 1) * PX},${y(ROW.sda, t.sda)} `;
+    let traces = '';
+    rows.forEach((r, ri) => {
+      const top = FIRST + ri * PITCH;
+      const y = (level, who) => (who === null ? top + HIGH / 2 : top + (level ? 0 : HIGH));
+      let run = null;
+      tl.ticks.forEach((t, i) => {
+        const who = r.who(t);
+        const cls = who ?? 'z';
+        const yy = y(r.level(t), who);
+        if (!run || run.cls !== cls) {
+          if (run) traces += `<path class="tr ${run.cls}" d="${run.d}"/>`;
+          run = { cls, d: `M${i * PX},${run ? run.y : yy} ` };
+        }
+        run.d += `L${i * PX},${yy} L${(i + 1) * PX},${yy} `;
+        run.y = yy;
+      });
+      if (run) traces += `<path class="tr ${run.cls}" d="${run.d}"/>`;
+      traces += `<text class="rn" x="-8" y="${top + 12}" text-anchor="end">${esc(r.name)}</text>`;
     });
-    if (run) sda += `<path class="tr ${run.who}" d="${run.d}"/>`;
     const band = tl.fields.map((f, i) => {
       const x = f.t0 * PX;
       const fw = (f.t1 - f.t0) * PX;
-      const t = f.kind === 'rw' ? (f.value ? 'R' : 'W') : f.kind === 'ack' ? (f.value ? 'N' : 'A') : f.kind === 'start' || f.kind === 'stop' ? f.name : hex(f.value);
-      return `<g class="fld by-${f.by}" data-field="${i}"><rect x="${x + 0.5}" y="${ROW.band}" width="${fw - 1}" height="22" rx="4"/><text x="${x + fw / 2}" y="${ROW.band + 15}" text-anchor="middle">${t}</text></g>`;
+      return `<g class="fld by-${f.by}" data-field="${i}"><rect x="${x + 0.5}" y="${BAND}" width="${Math.max(1, fw - 1)}" height="22" rx="4"/><text x="${x + fw / 2}" y="${BAND + 15}" text-anchor="middle">${esc(f.short)}</text></g>`;
     }).join('');
-    const h = ROW.sda + HIGH + 10;
-    return `<div class="scope" data-scope><svg width="${w + 44}" height="${h}" viewBox="-36 0 ${w + 44} ${h}">
-        <text class="rn" x="-8" y="${ROW.scl + 13}" text-anchor="end">SCL</text><text class="rn" x="-8" y="${ROW.sda + 13}" text-anchor="end">SDA</text>
-        ${band}<path class="tr clock" d="${scl}"/>${sda}
-        <line class="playhead" data-playhead x1="0" x2="0" y1="0" y2="${h}"/></svg></div>
-      <div class="key"><span class="k mcu"></span>MCU <span class="k sensor"></span>Sensor <span class="k clock"></span>Clock</div>
-      <p class="step" data-step></p>`;
+    const h = FIRST + rows.length * PITCH - 8;
+    return `<div class="scope" data-scope><svg width="${w + 52}" height="${h}" viewBox="-44 0 ${w + 52} ${h}">
+        ${band}${traces}<line class="playhead" data-playhead x1="0" x2="0" y1="0" y2="${h}"/></svg></div>
+      ${this.key(' <span class="k clock"></span>Clock')}<p class="step" data-step></p>`;
   }
 
   packetView() {
     const tl = this.getSim().tl;
     const blocks = tl.fields.map((f, i) => {
-      const name = { start: f.name, stop: 'P', address: 'Address', rw: 'R/W', ack: f.value ? 'NACK' : 'ACK', register: 'Register', data: f.name.replace('Data ', '') }[f.kind];
-      const val = f.kind === 'rw' ? (f.value ? 'R' : 'W') : f.kind === 'ack' ? (f.value ? '1' : '0') : f.kind === 'start' || f.kind === 'stop' ? '' : hex(f.value);
+      const val = f.kind === 'start' || f.kind === 'stop' ? '' : f.kind === 'ack' ? String(f.value) : f.kind === 'rw' ? (f.value ? 'R' : 'W') : f.display ?? '';
       const dir = f.by === 'mcu' ? '→' : '←';
-      return `<div class="blk ${f.kind} by-${f.by}" data-field="${i}" title="${esc(f.meaning ?? '')}"><span class="n">${esc(name)}</span><span class="v">${val}</span><span class="d">${dir}</span></div>`;
+      return `<div class="blk ${f.kind} by-${f.by}" data-field="${i}" title="${esc(f.meaning ?? '')}"><span class="n">${esc(f.label)}</span><span class="v">${esc(val)}</span><span class="d">${dir}</span></div>`;
     }).join('');
+    const k = this.spec.key;
     return `<div class="packet">${blocks}</div>
-      <div class="key"><span class="k mcu"></span>→ MCU sends <span class="k sensor"></span>← Sensor sends</div>
+      <div class="key"><span class="k mcu"></span>→ ${k.from} sends <span class="k sensor"></span>← ${k.to} sends</div>
       <div class="reading" data-result></div>`;
   }
 
   errorView() {
-    return `<div class="scenarios" role="radiogroup">${SCENARIOS.map((s) => `
-      <button role="radio" aria-checked="${this.scenario === s.id}" data-scenario="${s.id}">
-        <span class="radio"></span><span class="lbl">${esc(s.label)}</span><span class="tag ${s.tag.toLowerCase()}">${s.tag}</span>
+    const current = this.getSim().scenario;
+    return `<div class="scenarios" role="radiogroup">${this.spec.scenarios.map((s) => `
+      <button role="radio" aria-checked="${current === s.id}" data-scenario="${s.id}">
+        <span class="radio"></span><span class="lbl">${esc(s.label)}</span><span class="tag ${s.good ? 'ack' : 'nack'}">${esc(s.tag)}</span>
       </button>`).join('')}</div>`;
   }
 
   // ------------------------------------------------------------------ live update
   update(force = false) {
-    if (!this.sel || this.win.hidden) return;
+    if (!this.sel || this.win.hidden || !this.live) return;
     const sim = this.getSim();
     const tl = sim.tl;
     const ph = this.win.querySelector('[data-playhead]');
@@ -236,7 +246,8 @@ export class Inspector {
     this.lastStep = idx;
 
     for (const e of this.win.querySelectorAll('[data-step]')) {
-      e.innerHTML = step ? `<span class="who by-${step.by}">${step.by === 'mcu' ? 'MCU →' : '← Sensor'}</span>${esc(step.short)}` : '<span class="who">Idle</span>bus free';
+      const k = this.spec.key;
+      e.innerHTML = step ? `<span class="who by-${step.by}">${step.by === 'mcu' ? `${k.from} →` : `← ${k.to}`}</span>${esc(step.short)}` : '<span class="who">Idle</span>bus free';
       e.title = step?.text ?? '';
     }
     for (const e of this.win.querySelectorAll('.on')) e.classList.remove('on');
@@ -261,13 +272,10 @@ export class Inspector {
     const res = this.win.querySelector('[data-result]');
     if (res) {
       const finished = sim.t >= tl.duration - 1;
-      if (tl.result === null) res.innerHTML = finished ? '<span class="big bad">No answer</span>' : '<span class="big wait">…</span>';
-      else if (!finished) res.innerHTML = '<span class="big wait">…</span>';
-      else {
-        const [msb, lsb] = tl.fields.filter((f) => f.kind === 'data').map((f) => f.value);
-        const raw = (msb << 4) | (lsb >> 4);
-        res.innerHTML = `<span class="big">${tl.result} °C</span><span class="calc">${hex(msb)} ${hex(lsb)} → 0x${raw.toString(16).toUpperCase()} × 0.0625</span>`;
-      }
+      const r = this.spec.result(tl);
+      res.innerHTML = !finished ? '<span class="big wait">…</span>'
+        : r.bad ? `<span class="big bad">${esc(r.bad)}</span><span class="calc">${esc(r.calc)}</span>`
+        : `<span class="big">${esc(r.big)}</span><span class="calc">${esc(r.calc)}</span>`;
     }
   }
 }

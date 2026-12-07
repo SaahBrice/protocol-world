@@ -9,7 +9,10 @@ click a wire or a device to open the inspector (Bits, Waveform, Packet, Errors).
 register, repeated START, two data bytes, NACK, STOP. The Errors tab shows an unplugged sensor and a
 wrong address (both NACK).
 
-**Coming next:** SPI, UART, Wi-Fi + MQTT, HTTP, BLE, LoRa.
+**SPI** is live too: MCU A reads the IMU's vertical acceleration (register 0x3F) in mode 0 and
+gets 0x40 0x00 = 1.000 g. Errors: IMU unplugged (0xFF), wrong clock mode (every bit shifted).
+
+**Coming next:** UART, Wi-Fi + MQTT, HTTP, BLE, LoRa.
 
 ## Run it
 
@@ -18,11 +21,12 @@ npm start        # http://localhost:5173  (no install: plain HTML, CSS and JavaS
 npm test         # checks the protocol timelines with an independent wire decoder
 ```
 
-Controls: **Space** play/pause, **→** next bit, **Esc** close the panel.
+Controls: **Space** play/pause, **→** next bit, **Esc** close the inspector, mouse wheel or **+ / −** zoom, drag empty canvas to pan, **0** fit.
 
 ## How it is built
 
-- `js/protocols/` - each protocol turns a message into a timeline of wire levels (pure, tested).
+- `js/protocols/` - each protocol turns a message into a timeline of wire levels (pure, tested);
+  `index.js` describes each live link the same way for playback, waves and the inspector.
 - `js/world.js` - the devices and links.
 - `js/scene.js` - the isometric SVG picture and the travelling waves.
 - `js/inspector.js` - the floating inspector window and its tabs.
