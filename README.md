@@ -1,5 +1,7 @@
 # Protocol World
 
+[![Protocol World: sensors, microcontrollers, gateways and the cloud, with signals moving on every link](assets/preview.svg)](https://saahbrice.github.io/protocol-world/)
+
 **[Open the live app →](https://saahbrice.github.io/protocol-world/)** · built by [Saah Brice](https://saahbrice.github.io)
 
 An isometric world where you watch embedded devices talk: sensors → MCU → MCU → gateway → cloud.
