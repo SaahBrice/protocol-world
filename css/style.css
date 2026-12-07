@@ -35,14 +35,15 @@ main { position: relative; height: 100%; }
 .link:hover .wire, .link:hover .air, .link.selected .wire, .link.selected .air { stroke-opacity: 1; }
 .link:focus-visible .wire, .link:focus-visible .air { stroke-opacity: 1; stroke-width: 2.2; }
 .wave .trace { fill: none; stroke-linejoin: round; stroke-linecap: round; }
-.wave .trace.from { stroke: var(--ink); stroke-width: 1.6; }
-.wave .trace.to { stroke: var(--c); stroke-width: 1.8; }
-.wave .trace.clock { stroke: #98a2b0; stroke-width: 1.2; }
+.wave .trace.from { stroke: var(--ink); stroke-width: 1.2; }
+.wave .trace.to { stroke: var(--c); stroke-width: 1.4; }
+.wave .trace.clock { stroke: #98a2b0; stroke-width: 1; }
 
 .device { cursor: grab; }
 .device:focus { outline: none; }
 .device.selected use, .device:focus-visible use { filter: drop-shadow(0 0 1.5px var(--focus)) drop-shadow(0 0 1.5px var(--focus)); }
-.wire-name { font: 600 8.5px var(--mono); fill: var(--c); cursor: pointer; letter-spacing: 0.02em; }
+.wire-name { font: 600 8.5px var(--mono); fill: var(--c); letter-spacing: 0.02em; }
+.link .wire-name { fill: var(--c); }
 
 .label { font: 600 12px var(--ui); letter-spacing: 0.04em; fill: var(--ink); cursor: grab; }
 .label.selected { fill: var(--focus); }

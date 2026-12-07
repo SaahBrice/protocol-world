@@ -17,9 +17,9 @@ const el = (tag, attrs = {}, parent) => {
 };
 
 /** How far a signal travels along the wire, in ticks (4 ticks = 1 bit). */
-export const TRAVEL = 18;
-const AMP = 6;          // px: height of a "1" above its wire, perpendicular to it
-const GAP = { live: 24, wired: 12, single: 7, radio: 7 };
+export const TRAVEL = 44;
+const AMP = 3.5;        // px: height of a "1" above its wire, perpendicular to it
+const GAP = { live: 13, wired: 12, single: 7, radio: 7 };
 const HEAD = 9;         // arrowhead length (px); waves stop before it
 
 const screenOf = (d) => { const [x, y] = world(d.at); return iso(x, y, d.lift ?? 0); };
@@ -108,6 +108,7 @@ export class Scene {
 
     this.segments = [];
     this.tags = [];
+    this.inlineLabels = [];
     const depth = (d) => { const [x, y] = world(d.at); return x + y; };
     for (const d of [...DEVICES].sort((p, q) => depth(p) - depth(q))) this.drawDevice(d, devices);
     for (const l of LINKS) this.drawLink(l, links);
@@ -134,8 +135,24 @@ export class Scene {
     el('path', { d: `M${pt(geo.s)} L${pt(geo.e)}`, class: 'hit', 'stroke-width': Math.max(18, gap * k + 10) }, g);
     const wires = l.wires.map((w, i) => {
       const off = (i - (k - 1) / 2) * gap;
-      const a = [geo.s[0] + geo.n[0] * off, geo.s[1] + geo.n[1] * off];
-      const b = [geo.e[0] + geo.n[0] * off, geo.e[1] + geo.n[1] * off];
+      let a = [geo.s[0] + geo.n[0] * off, geo.s[1] + geo.n[1] * off];
+      let b = [geo.e[0] + geo.n[0] * off, geo.e[1] + geo.n[1] * off];
+      if (w.name) {
+        // the name is part of the arrow: written along the wire at its tail, "SDA ──>"
+        const room = w.name.length * 5.3 + 8;
+        const tailAtStart = w.dir !== 'back';
+        const [tx, ty] = tailAtStart ? a : b;
+        const sgn = tailAtStart ? 1 : -1;
+        const c = [tx + geo.dir[0] * sgn * (room / 2 - 1), ty + geo.dir[1] * sgn * (room / 2 - 1)];
+        if (tailAtStart) a = [a[0] + geo.dir[0] * room, a[1] + geo.dir[1] * room];
+        else b = [b[0] - geo.dir[0] * room, b[1] - geo.dir[1] * room];
+        let ang = (Math.atan2(geo.dir[1], geo.dir[0]) * 180) / Math.PI;
+        if (ang > 90) ang -= 180;
+        if (ang < -90) ang += 180;
+        const t = el('text', { class: 'wire-name', x: c[0].toFixed(1), y: c[1].toFixed(1), 'text-anchor': 'middle', 'dominant-baseline': 'central', transform: `rotate(${ang.toFixed(1)} ${c[0].toFixed(1)} ${c[1].toFixed(1)})` }, g);
+        t.textContent = w.name;
+        this.inlineLabels.push(c);
+      }
       const path = el('path', { d: `M${pt(a)} L${pt(b)}`, class: p.kind === 'wired' ? 'wire' : 'air' }, g);
       if (w.dir === 'fwd' || w.dir === 'both') path.setAttribute('marker-end', this.marker(p.color));
       if (w.dir === 'back' || w.dir === 'both') path.setAttribute('marker-start', this.marker(p.color));
@@ -144,12 +161,6 @@ export class Scene {
     });
 
     if (!l.quiet) this.tags.push({ text: p.name, cls: 'link-tag', color: p.color, id: l.id, geo, side: 0, at: [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74], dist: [(gap * (k - 1)) / 2 + 14, (gap * (k - 1)) / 2 + 24, (gap * (k - 1)) / 2 + 36] });
-    // each wire's name sits in its own slot just below its wire (waves rise above it), never on a line
-    for (const w of wires) {
-      if (!w.name) continue;
-      const dist = l.live ? 8 : gap / 2 - 0.5;
-      this.tags.push({ text: w.name, cls: 'wire-name', color: p.color, id: l.id, geo, wire: w, side: -1, pad: 1, at: [0.22, 0.3, 0.38, 0.7, 0.62, 0.5, 0.14, 0.78], dist: [dist] });
-    }
 
     g.addEventListener('click', (e) => this.onPick({ type: 'link', id: l.id }, e));
     g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.onPick({ type: 'link', id: l.id }, e); } });
@@ -177,7 +188,8 @@ export class Scene {
 
   // ---------------------------------------------------------------- labels that never touch a line
   placeLabels() {
-    const placed = [];
+    // wire names already sit on their arrows: other labels keep clear of them
+    const placed = this.inlineLabels.map(([x, y]) => ({ x: x - 12, y: y - 6, w: 24, h: 12 }));
     const devBoxes = [...this.root.querySelectorAll('.device')].map((g) => {
       const b = g.getBBox();
       return { id: g.dataset.id, r: { x: b.x, y: b.y, w: b.width, h: b.height } };

@@ -89,12 +89,12 @@ function mcu() {
 function breakout(glyph, chip) {
   const w = 1.9;
   const d = 1.5;
-  const b = P(0.4, -0.8, 1.6);
+  const b = P(0, 0, 1.9);   // badge floats straight above the board
   return shadow(w, d)
     + box(0, 0, w, d, 0.13, 0, BREAKOUT, '#1e3150')
     + header(0, 0.5, 1.5, 4, 0.13)
     + chip
-    + badge(b[0] + 16, b[1] - 6, glyph);
+    + badge(b[0], b[1], glyph);
 }
 
 const temp = () => breakout(GLYPH.thermo, box(-0.25, -0.2, 0.42, 0.36, 0.1, 0.13, CHIP) + box(0.45, -0.25, 0.22, 0.16, 0.08, 0.13, ['#e8d9b0', '#cdbd92', '#b8a87e']));
@@ -103,14 +103,14 @@ const imu = () => breakout(GLYPH.axes, qfp(0, -0.2, 0.62, 0.13));
 function gps() {
   const w = 2.1;
   const d = 2.1;
-  const b = P(0.6, -1, 1.7);
+  const b = P(0, 0, 2.2);
   return shadow(w, d)
     + box(0, 0, w, d, 0.13, 0, BREAKOUT, '#1e3150')
     + header(0, 0.78, 1.6, 5, 0.13)
     + box(-0.05, -0.2, 1.3, 1.3, 0.28, 0.13, ['#ece2c8', '#d4c7a5', '#bfb08b'], '#a8987a')   // ceramic patch antenna
     + box(-0.05, -0.2, 0.7, 0.7, 0.01, 0.41, ['#d4d9e0', '#d4d9e0', '#d4d9e0'])
     + ellipse(-0.05, -0.2, 0.43, 0.08, '#8d97a3')
-    + badge(b[0] + 18, b[1] - 6, GLYPH.pin);
+    + badge(b[0], b[1], GLYPH.pin);
 }
 
 function phone() {
