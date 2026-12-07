@@ -1,5 +1,7 @@
 # Protocol World
 
+**[Open the live app →](https://saahbrice.github.io/protocol-world/)** · built by [Saah Brice](https://saahbrice.github.io)
+
 An isometric world where you watch embedded devices talk: sensors → MCU → MCU → gateway → cloud.
 Signals travel on the wires bit by bit, from whoever is sending. Arrows show direction: → one way,
 ↔ both ways one at a time (half-duplex), ⇄ both ways at once (full-duplex). Drag devices around;
