@@ -157,7 +157,7 @@ export class Inspector {
     return `<div class="about">${SECTIONS.map(([k, name]) => `
       <section class="ab">
         <span class="ab-k"><svg viewBox="0 0 16 16" aria-hidden="true">${ABOUT_ICONS[k]}</svg>${name}</span>
-        <ul>${a[k].map((line) => `<li>${esc(line)}</li>`).join('')}</ul>
+        <p>${esc(a[k])}</p>
       </section>`).join('')}</div>`;
   }
 
