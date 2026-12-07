@@ -14,39 +14,44 @@ export const PROTOCOLS = {
 
 // size: [width (x), depth (y), height (z)] in world units
 export const DEVICES = [
-  { id: 'temp', name: 'Temperature sensor', tag: 'TEMP', kind: 'sensor', at: [-2.4, -4.6], size: [1.3, 1.3, 0.35],
+  { id: 'temp', icon: 'temp', name: 'Temperature sensor', tag: 'TEMP', kind: 'sensor', at: [-2.4, -4.6], size: [1.3, 1.3, 0.35],
     role: 'I2C target at address 0x48. It measures the air and keeps the result in register 0x00.' },
-  { id: 'imu', name: 'Motion sensor (IMU)', tag: 'IMU', kind: 'sensor', at: [0, 0], size: [1.3, 1.3, 0.35],
+  { id: 'imu', icon: 'imu', name: 'Motion sensor (IMU)', tag: 'IMU', kind: 'sensor', at: [0, 0], size: [1.3, 1.3, 0.35],
     role: 'Accelerometer and gyroscope. Talks SPI because it has a lot of data to send, fast.' },
-  { id: 'gps', name: 'GPS module', tag: 'GPS', kind: 'sensor', at: [0, 3.2], size: [1.5, 1.5, 0.35],
+  { id: 'gps', icon: 'gps', name: 'GPS module', tag: 'GPS', kind: 'sensor', at: [0, 3.2], size: [1.5, 1.5, 0.35],
     role: 'Sends position sentences as text over UART, once per second.' },
-  { id: 'mcuA', name: 'MCU A · sensor hub', tag: 'MCU A', kind: 'mcu', at: [5.2, 0], size: [2.1, 2.1, 0.45],
+  { id: 'mcuA', icon: 'mcu', name: 'MCU A · sensor hub', tag: 'MCU A', kind: 'mcu', at: [5.2, 0], size: [2.1, 2.1, 0.45],
     role: 'Microcontroller that reads every sensor (I2C controller, SPI controller, UART receiver).' },
-  { id: 'mcuB', name: 'MCU B · radio', tag: 'MCU B', kind: 'mcu', at: [10.4, 0], size: [2.1, 2.1, 0.45],
+  { id: 'mcuB', icon: 'mcu', name: 'MCU B · radio', tag: 'MCU B', kind: 'mcu', at: [10.4, 0], size: [2.1, 2.1, 0.45],
     role: 'Microcontroller with radios. Gets sensor data from MCU A and sends it to the cloud.' },
-  { id: 'phone', name: 'Phone', tag: 'PHONE', kind: 'phone', at: [15.6, -3.6], size: [0.9, 1.6, 0.18],
+  { id: 'phone', icon: 'phone', name: 'Phone', tag: 'PHONE', kind: 'phone', at: [15.6, -3.6], size: [0.9, 1.6, 0.18],
     role: 'Receives readings over BLE and forwards them through its own internet connection.' },
-  { id: 'router', name: 'Wi-Fi router', tag: 'ROUTER', kind: 'router', at: [15.6, 0], size: [1.9, 1.1, 0.5],
+  { id: 'router', icon: 'router', name: 'Wi-Fi router', tag: 'ROUTER', kind: 'router', at: [15.6, 0], size: [1.9, 1.1, 0.5],
     role: 'Bridges Wi-Fi to the internet.' },
-  { id: 'lora', name: 'LoRa gateway', tag: 'LoRa GW', kind: 'gateway', at: [15.6, 3.6], size: [1.1, 1.1, 1.3],
+  { id: 'lora', icon: 'gateway', name: 'LoRa gateway', tag: 'LoRa GW', kind: 'gateway', at: [15.6, 3.6], size: [1.1, 1.1, 1.3],
     role: 'Listens for LoRa packets from kilometres away and forwards them to the cloud.' },
-  { id: 'cloud', name: 'Cloud', tag: 'CLOUD', kind: 'cloud', at: [22.6, 0], size: [2.6, 2.6, 0], lift: 2.2,
+  { id: 'cloud', icon: 'cloud', name: 'Cloud', tag: 'CLOUD', kind: 'cloud', at: [22.6, 0], size: [2.6, 2.6, 0], lift: 2.2,
     role: 'An MQTT broker and a web server: where the readings end up.' },
 ];
 
 // `from` is the side that starts the conversation (controller / sender).
 // duplex: 'simplex' one way only, 'half' both ways but one at a time, 'full' both ways at once.
+// wires: each physical wire (or radio channel) with the way it carries signal:
+//   'fwd' from → to, 'back' to → from, 'both' either way (one at a time).
+const w = (name, dir) => ({ name, dir });
 export const LINKS = [
-  { id: 'i2c', from: 'mcuA', to: 'temp', protocol: 'i2c', duplex: 'half', lines: ['SCL', 'SDA'], live: true },
-  { id: 'spi', from: 'mcuA', to: 'imu', protocol: 'spi', duplex: 'full', lines: ['SCK', 'MOSI', 'MISO', 'CS'] },
-  { id: 'uart-gps', from: 'gps', to: 'mcuA', protocol: 'uart', duplex: 'simplex', lines: ['TX→RX'] },
-  { id: 'uart-ab', from: 'mcuA', to: 'mcuB', protocol: 'uart', duplex: 'full', lines: ['TX', 'RX'] },
-  { id: 'ble', from: 'mcuB', to: 'phone', protocol: 'ble', duplex: 'half' },
-  { id: 'wifi', from: 'mcuB', to: 'router', protocol: 'wifi', duplex: 'half' },
-  { id: 'lora', from: 'mcuB', to: 'lora', protocol: 'lora', duplex: 'half' },
-  { id: 'net-phone', from: 'phone', to: 'cloud', protocol: 'net', duplex: 'full', quiet: true },
-  { id: 'net-router', from: 'router', to: 'cloud', protocol: 'net', duplex: 'full' },
-  { id: 'net-lora', from: 'lora', to: 'cloud', protocol: 'net', duplex: 'full', quiet: true },
+  { id: 'i2c', from: 'mcuA', to: 'temp', protocol: 'i2c', duplex: 'half', live: true,
+    wires: [w('SCL', 'fwd'), w('SDA', 'both')] },
+  { id: 'spi', from: 'mcuA', to: 'imu', protocol: 'spi', duplex: 'full',
+    wires: [w('SCK', 'fwd'), w('MOSI', 'fwd'), w('MISO', 'back'), w('CS', 'fwd')] },
+  { id: 'uart-gps', from: 'gps', to: 'mcuA', protocol: 'uart', duplex: 'simplex', wires: [w('TX', 'fwd')] },
+  { id: 'uart-ab', from: 'mcuA', to: 'mcuB', protocol: 'uart', duplex: 'full', wires: [w('TX', 'fwd'), w('RX', 'back')] },
+  { id: 'ble', from: 'mcuB', to: 'phone', protocol: 'ble', duplex: 'half', wires: [w(null, 'both')] },
+  { id: 'wifi', from: 'mcuB', to: 'router', protocol: 'wifi', duplex: 'half', wires: [w(null, 'both')] },
+  { id: 'lora', from: 'mcuB', to: 'lora', protocol: 'lora', duplex: 'half', wires: [w(null, 'both')] },
+  { id: 'net-phone', from: 'phone', to: 'cloud', protocol: 'net', duplex: 'full', quiet: true, wires: [w(null, 'fwd'), w(null, 'back')] },
+  { id: 'net-router', from: 'router', to: 'cloud', protocol: 'net', duplex: 'full', wires: [w(null, 'fwd'), w(null, 'back')] },
+  { id: 'net-lora', from: 'lora', to: 'cloud', protocol: 'net', duplex: 'full', quiet: true, wires: [w(null, 'fwd'), w(null, 'back')] },
 ];
 
 export const DUPLEX = {

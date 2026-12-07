@@ -29,51 +29,20 @@ main { position: relative; height: 100%; }
 .link { cursor: pointer; }
 .link:focus { outline: none; }
 .link .hit { stroke: transparent; stroke-width: 20; fill: none; }
-.link .wire { stroke: var(--c); stroke-width: 1.5; stroke-linecap: round; fill: none; opacity: 0.45; }
-.link.live .wire { opacity: 0.6; }
-.link .air { stroke: var(--c); stroke-width: 1.8; stroke-dasharray: 2 6; stroke-linecap: round; fill: none; opacity: 0.6; }
-.link.internet .air { stroke-width: 1.3; stroke-dasharray: 5 4; opacity: 0.5; }
-.link .head { fill: var(--c); opacity: 0.6; transition: opacity 120ms; }
-.link:hover .wire, .link:hover .air, .link.selected .wire, .link.selected .air { opacity: 1; }
-.link.selected .wire { stroke-width: 2; }
-.link:focus-visible .wire, .link:focus-visible .air { opacity: 1; stroke-width: 2.4; }
-/* the arrow of the side that is talking right now lights up, the other fades */
-.link.live[data-talking='from'] .to-dest { opacity: 1; fill: var(--ink); }
-.link.live[data-talking='to'] .to-src { opacity: 1; }
-.link.live[data-talking='from'] .to-src, .link.live[data-talking='to'] .to-dest { opacity: 0.18; }
-
+.link .wire { stroke: var(--c); stroke-width: 1.5; stroke-linecap: butt; fill: none; stroke-opacity: 0.55; }
+.link .air { stroke: var(--c); stroke-width: 1.6; stroke-dasharray: 2 5; stroke-linecap: round; fill: none; stroke-opacity: 0.7; }
+.link.internet .air { stroke-width: 1.3; stroke-dasharray: 5 4; stroke-opacity: 0.55; }
+.link:hover .wire, .link:hover .air, .link.selected .wire, .link.selected .air { stroke-opacity: 1; }
+.link:focus-visible .wire, .link:focus-visible .air { stroke-opacity: 1; stroke-width: 2.2; }
 .wave .trace { fill: none; stroke-linejoin: round; stroke-linecap: round; }
-.wave .trace.clock { stroke: #a3acb8; stroke-width: 1; }
-.wave .trace.from { stroke: var(--ink); stroke-width: 1.4; }
-.wave .trace.to { stroke: var(--c); stroke-width: 1.6; }
+.wave .trace.from { stroke: var(--ink); stroke-width: 1.6; }
+.wave .trace.to { stroke: var(--c); stroke-width: 1.8; }
+.wave .trace.clock { stroke: #98a2b0; stroke-width: 1.2; }
 
 .device { cursor: grab; }
 .device:focus { outline: none; }
-.device polygon { stroke-linejoin: round; }
-.device .shadow { fill: rgba(28, 36, 48, 0.16); stroke: none; }
-.device .shadow.faint { fill: rgba(28, 36, 48, 0.07); }
-.device .body.t { fill: #f7f9fb; stroke: #a9b3bf; stroke-width: 0.8; }
-.device .body.l { fill: #dfe4ea; stroke: #a9b3bf; stroke-width: 0.8; }
-.device .body.r { fill: #c8d0d9; stroke: #a9b3bf; stroke-width: 0.8; }
-.device .board.t { fill: #eff2f5; stroke: #b4bdc8; stroke-width: 0.8; }
-.device .board.l { fill: #d8dee5; stroke: #b4bdc8; stroke-width: 0.8; }
-.device .board.r { fill: #c4ccd6; stroke: #b4bdc8; stroke-width: 0.8; }
-.device .chip.t { fill: #2b3441; }
-.device .chip.l { fill: #1d242e; }
-.device .chip.r { fill: #141a22; }
-.device .pin.t { fill: #c9d0d8; }
-.device .pin.l, .device .pin.r { fill: #9ea8b4; }
-.device .dot1 { fill: #56616f; }
-.device .eye { fill: #2b3441; }
-.device .screen.t { fill: #2b3441; }
-.device .antenna { stroke: #56616f; stroke-width: 2.4; stroke-linecap: round; }
-.device .antenna.thick { stroke-width: 3; }
-.device .led { fill: #37b24d; }
-.device .puff { fill: #c9d1da; }
-.device .puff-in { fill: #ffffff; }
-.device.selected .body, .device.selected .board { stroke: var(--ink); stroke-width: 1.5; }
-.device.selected .puff { fill: var(--ink); }
-.device:focus-visible .body, .device:focus-visible .board { stroke: var(--focus); stroke-width: 1.6; }
+.device.selected use, .device:focus-visible use { filter: drop-shadow(0 0 1.5px var(--focus)) drop-shadow(0 0 1.5px var(--focus)); }
+.wire-name { font: 600 8.5px var(--mono); fill: var(--c); cursor: pointer; letter-spacing: 0.02em; }
 
 .label { font: 600 12px var(--ui); letter-spacing: 0.04em; fill: var(--ink); cursor: grab; }
 .label.selected { fill: var(--focus); }

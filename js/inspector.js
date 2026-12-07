@@ -132,7 +132,7 @@ export class Inspector {
     return `<div class="future">
       <span class="duplex" title="${esc(DUPLEX[l.duplex])}">${ARROW[l.duplex]}</span><span>${esc(DUPLEX[l.duplex])}</span>
     </div>
-    ${l.lines ? `<div class="wires">${l.lines.map((w) => `<span>${esc(w)}</span>`).join('')}</div>` : ''}
+    ${l.wires.some((w) => w.name) ? `<div class="wires">${l.wires.map((w) => `<span>${esc(w.name)} ${w.dir === 'both' ? '↔' : w.dir === 'fwd' ? '→' : '←'}</span>`).join('')}</div>` : ''}
     <p class="soon">Animation coming soon</p>`;
   }
 

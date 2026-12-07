@@ -53,7 +53,12 @@ const speedBtn = $('#speed');
 function render() {
   const { step } = sim.current();
   const live = sim.t < sim.tl.duration && step && step.t1 > sim.t - 2;
-  scene.drawWave('i2c', sim.tl, sim.t, live ? (step.by === 'mcu' ? 'from' : 'to') : '');
+  const talking = live ? (step.by === 'mcu' ? 'from' : 'to') : '';
+  // I2C wires: SCL is always driven by MCU A; SDA by whoever is talking
+  scene.drawWave('i2c', sim.tl, sim.t, [
+    { level: (t) => t.scl, driver: (t) => (t.talker ? 'from' : null), active: () => '', clock: true },
+    { level: (t) => t.sda, driver: (t) => (t.talker === 'mcu' ? 'from' : t.talker === 'sensor' ? 'to' : null), active: () => talking },
+  ]);
   inspector.update();
   const playing = sim.playing && sim.stopAt === null;
   playBtn.setAttribute('aria-pressed', String(playing));

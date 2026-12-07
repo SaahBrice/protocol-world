@@ -1,9 +1,11 @@
-// Draws the isometric world in SVG: floor, links with direction arrows, devices, labels.
-// Devices can be dragged; the picture is rebuilt around them. Each frame only the travelling
-// waves on the live link and the "who is talking" arrow change.
+// Draws the isometric world in SVG. Devices are isometric icons; every wire of a link is one
+// real arrow (an SVG path with its heads built in), named, pointing the way that wire carries
+// signal. Live signals are drawn on their own wire: they leave the sender and their steps stand
+// perpendicular to the wire. Devices can be dragged; the picture is rebuilt around them.
 
-import { iso, world, pt, box, floorCircle, UNIT } from './iso.js';
+import { iso, world, pt, UNIT } from './iso.js';
 import { DEVICES, LINKS, PROTOCOLS, device } from './world.js';
+import { ICONS, defineIcons } from './icons.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const COS30 = Math.cos(Math.PI / 6);
@@ -16,29 +18,11 @@ const el = (tag, attrs = {}, parent) => {
 
 /** How far a signal travels along the wire, in ticks (4 ticks = 1 bit). */
 export const TRAVEL = 18;
-const WAVE_H = 0.3;      // height of a "1" above its wire (world units): small, the wire stays visible
-const LINE_GAP = 0.2;    // distance between parallel wires
-const LIVE_GAP = 0.26;
-const HEAD = 9;          // arrowhead length (px)
+const AMP = 6;          // px: height of a "1" above its wire, perpendicular to it
+const GAP = { live: 24, wired: 12, single: 7, radio: 7 };
+const HEAD = 9;         // arrowhead length (px); waves stop before it
 
-const centre = (d) => { const [x, y] = world(d.at); return [x, y, d.lift ?? 0]; };
-const radius = (d) => (d.kind === 'cloud' ? 1.7 : Math.max(d.size[0], d.size[1]) * 0.72);
-
-function linkGeometry(l) {
-  const a = device(l.from);
-  const b = device(l.to);
-  const A = centre(a);
-  const B = centre(b);
-  const dx = B[0] - A[0];
-  const dy = B[1] - A[1];
-  const len = Math.max(1e-3, Math.hypot(dx, dy));
-  const at = (u, off = 0, z = 0.02) => iso(
-    A[0] + dx * u - (dy / len) * off,
-    A[1] + dy * u + (dx / len) * off,
-    A[2] + (B[2] - A[2]) * u + z,
-  );
-  return { A, B, len, at, u0: Math.min(0.45, radius(a) / len), u1: Math.max(0.55, 1 - radius(b) / len) };
-}
+const screenOf = (d) => { const [x, y] = world(d.at); return iso(x, y, d.lift ?? 0); };
 
 // ---- tiny 2D geometry for keeping labels clear of everything
 const inflate = (r, m) => ({ x: r.x - m, y: r.y - m, w: r.w + 2 * m, h: r.h + 2 * m });
@@ -56,6 +40,26 @@ function segHitsRect([x1, y1], [x2, y2], r) {
   return true;
 }
 
+/** Screen geometry of a link: start/end at the devices' edges, unit direction and normal. */
+function linkGeometry(l) {
+  const a = device(l.from);
+  const b = device(l.to);
+  const A = screenOf(a);
+  const B = screenOf(b);
+  const dx = B[0] - A[0];
+  const dy = B[1] - A[1];
+  const len = Math.max(1, Math.hypot(dx, dy));
+  const dir = [dx / len, dy / len];
+  // normal pointing "up" on screen: highs of a wave rise to this side
+  let n = [-dir[1], dir[0]];
+  if (n[1] > 0 || (n[1] === 0 && n[0] < 0)) n = [-n[0], -n[1]];
+  const ra = ICONS[a.icon].reach;
+  const rb = ICONS[b.icon].reach;
+  const s = [A[0] + dir[0] * ra, A[1] + dir[1] * ra];
+  const e = [B[0] - dir[0] * rb, B[1] - dir[1] * rb];
+  return { s, e, dir, n };
+}
+
 export class Scene {
   constructor(svg, { onPick, onMoved }) {
     this.svg = svg;
@@ -63,7 +67,6 @@ export class Scene {
     this.onMoved = onMoved;
     this.selected = null;
     this.waves = new Map();
-    this.heads = new Map();
     this.drag = null;
     this.build(true);
     this.listen();
@@ -72,14 +75,23 @@ export class Scene {
     (document.fonts?.ready ?? Promise.resolve()).then(() => requestAnimationFrame(again));
   }
 
+  /** Arrowhead markers, one per colour, plus a faded and a strong variant. */
+  marker(color, variant = '') {
+    const id = `ah-${color.replace('#', '')}${variant}`;
+    if (!this.defs.querySelector(`#${id}`)) {
+      const m = el('marker', { id, viewBox: '0 0 10 10', refX: 8.5, refY: 5, markerWidth: HEAD, markerHeight: HEAD, markerUnits: 'userSpaceOnUse', orient: 'auto-start-reverse' }, this.defs);
+      el('path', { d: 'M0,0.8 L10,5 L0,9.2 L2.2,5 z', fill: variant === '-on' ? '#1c2430' : color, 'fill-opacity': variant === '-dim' ? 0.25 : 1 }, m);
+    }
+    return `url(#${id})`;
+  }
+
   build(fit) {
     const svg = this.svg;
     if (!this.defs) {
       this.defs = el('defs', {}, svg);
-      const blur = el('filter', { id: 'soft', x: '-50%', y: '-50%', width: '200%', height: '200%' }, this.defs);
-      el('feGaussianBlur', { stdDeviation: '5' }, blur);
+      defineIcons(this.defs);
       this.floor = el('g', { class: 'floor' }, svg);
-      for (let col = -8; col <= 30; col += 1.3) {
+      for (let col = -8; col <= 32; col += 1.3) {
         for (let row = -10; row <= 10; row += 1.3) {
           const p = iso(...world([col, row]), 0);
           el('circle', { cx: p[0].toFixed(1), cy: p[1].toFixed(1), r: 1.1, class: 'dot' }, this.floor);
@@ -89,20 +101,18 @@ export class Scene {
     this.root?.remove();
     this.root = el('g', {}, svg);
     this.waves.clear();
-    this.heads.clear();
     const links = el('g', { class: 'links' }, this.root);
     this.waveLayer = el('g', { class: 'waves' }, this.root);
     const devices = el('g', { class: 'devices' }, this.root);
     this.labelLayer = el('g', { class: 'labels' }, this.root);
 
-    this.segments = [];      // every line on screen, for label placement
-    this.linkTags = [];
-    for (const l of LINKS) this.drawLink(l, links);
+    this.segments = [];
+    this.tags = [];
     const depth = (d) => { const [x, y] = world(d.at); return x + y; };
     for (const d of [...DEVICES].sort((p, q) => depth(p) - depth(q))) this.drawDevice(d, devices);
+    for (const l of LINKS) this.drawLink(l, links);
     this.placeLabels();
     if (this.selected) this.select(this.selected);
-
     if (fit) this.fit();
   }
 
@@ -118,113 +128,49 @@ export class Scene {
     const g = el('g', { class: `link ${l.live ? 'live' : 'idle'} ${p.kind}`, 'data-id': l.id, tabindex: 0, role: 'button', 'aria-label': `${p.name} link` }, parent);
     g.style.setProperty('--c', p.color);
     const geo = linkGeometry(l);
-    const wired = p.kind === 'wired';
-    const z = wired ? 0.02 : 0.3;
-    const line = (off, cls) => {
-      const a = geo.at(geo.u0, off, z);
-      const b = geo.at(geo.u1, off, z);
-      el('path', { d: `M${pt(a)} L${pt(b)}`, class: cls }, g);
+    const gap = l.live ? GAP.live : p.kind !== 'wired' ? GAP.radio : l.wires.length > 1 ? GAP.wired : GAP.single;
+    const k = l.wires.length;
+    // a wide invisible band makes the whole bundle easy to click
+    el('path', { d: `M${pt(geo.s)} L${pt(geo.e)}`, class: 'hit', 'stroke-width': Math.max(18, gap * k + 10) }, g);
+    const wires = l.wires.map((w, i) => {
+      const off = (i - (k - 1) / 2) * gap;
+      const a = [geo.s[0] + geo.n[0] * off, geo.s[1] + geo.n[1] * off];
+      const b = [geo.e[0] + geo.n[0] * off, geo.e[1] + geo.n[1] * off];
+      const path = el('path', { d: `M${pt(a)} L${pt(b)}`, class: p.kind === 'wired' ? 'wire' : 'air' }, g);
+      if (w.dir === 'fwd' || w.dir === 'both') path.setAttribute('marker-end', this.marker(p.color));
+      if (w.dir === 'back' || w.dir === 'both') path.setAttribute('marker-start', this.marker(p.color));
       this.segments.push([a, b]);
-      return [a, b];
-    };
-    el('path', { d: `M${pt(geo.at(geo.u0, 0, z))} L${pt(geo.at(geo.u1, 0, z))}`, class: 'hit' }, g);
+      return { ...w, a, b, off, path };
+    });
 
-    const gap = l.live ? LIVE_GAP : LINE_GAP;
-    let offs;
-    if (wired) offs = l.lines.map((_, i) => (i - (l.lines.length - 1) / 2) * gap);
-    else offs = l.duplex === 'full' ? [-0.12, 0.12] : [0];
-    const drawn = offs.map((o) => line(o, wired ? 'wire' : 'air'));
-
-    // direction: arrowheads at the receiving end(s)
-    const head = ([a, b], atEnd, cls) => {
-      const [from, tip] = atEnd ? [a, b] : [b, a];
-      const dx = tip[0] - from[0];
-      const dy = tip[1] - from[1];
-      const len = Math.hypot(dx, dy) || 1;
-      const ux = dx / len;
-      const uy = dy / len;
-      const w = HEAD * 0.55;
-      const pts = [tip, [tip[0] - ux * HEAD + uy * w, tip[1] - uy * HEAD - ux * w], [tip[0] - ux * HEAD - uy * w, tip[1] - uy * HEAD + ux * w]];
-      el('polygon', { points: pts.map(pt).join(' '), class: `head ${cls}` }, g);
-    };
-    const centreLine = [geo.at(geo.u0, 0, z), geo.at(geo.u1, 0, z)];
-    if (l.duplex === 'simplex') head(centreLine, true, 'to-dest');
-    else if (l.duplex === 'half') {
-      head(centreLine, true, 'to-dest');
-      head(centreLine, false, 'to-src');
-    } else {
-      head(drawn[0], true, 'to-dest');
-      head(drawn[drawn.length - 1], false, 'to-src');
+    if (!l.quiet) this.tags.push({ text: p.name, cls: 'link-tag', color: p.color, id: l.id, geo, side: 0, at: [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74], dist: [(gap * (k - 1)) / 2 + 14, (gap * (k - 1)) / 2 + 24, (gap * (k - 1)) / 2 + 36] });
+    // each wire's name sits in its own slot just below its wire (waves rise above it), never on a line
+    for (const w of wires) {
+      if (!w.name) continue;
+      const dist = l.live ? 8 : gap / 2 - 0.5;
+      this.tags.push({ text: w.name, cls: 'wire-name', color: p.color, id: l.id, geo, wire: w, side: -1, pad: 1, at: [0.22, 0.3, 0.38, 0.7, 0.62, 0.5, 0.14, 0.78], dist: [dist] });
     }
-    this.heads.set(l.id, g);
 
-    if (!l.quiet) this.linkTags.push({ l, p, geo, z });
     g.addEventListener('click', (e) => this.onPick({ type: 'link', id: l.id }, e));
     g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.onPick({ type: 'link', id: l.id }, e); } });
-
-    if (l.live) this.makeWave(l, geo, offs);
+    if (l.live) this.makeWave(l, geo, wires);
   }
 
-  makeWave(l, geo, offs) {
+  makeWave(l, geo, wires) {
+    const p = PROTOCOLS[l.protocol];
     const g = el('g', { class: 'wave' }, this.waveLayer);
-    g.style.setProperty('--c', PROTOCOLS[l.protocol].color);
+    g.style.setProperty('--c', p.color);
     this.waves.set(l.id, {
-      geo, offs,
-      clock: el('path', { class: 'trace clock' }, g),
-      fromSide: el('path', { class: 'trace from' }, g),
-      toSide: el('path', { class: 'trace to' }, g),
+      geo, wires, color: p.color,
+      paths: wires.map(() => ({ from: el('path', { class: 'trace from' }, g), to: el('path', { class: 'trace to' }, g) })),
     });
   }
 
   // ---------------------------------------------------------------- devices
   drawDevice(d, parent) {
-    const [x, y, z] = centre(d);
-    const [w, dp, h] = d.size;
+    const [x, y] = screenOf(d);
     const g = el('g', { class: `device ${d.kind}`, 'data-id': d.id, tabindex: 0, role: 'button', 'aria-label': d.name }, parent);
-    const faces = (b, cls) => {
-      el('polygon', { points: b.left, class: `${cls} l` }, g);
-      el('polygon', { points: b.right, class: `${cls} r` }, g);
-      el('polygon', { points: b.top, class: `${cls} t` }, g);
-    };
-    if (d.kind !== 'cloud') el('polygon', { points: floorCircle(x + 0.15, y + 0.15, Math.max(w, dp) * 0.62, 0, 20), class: 'shadow', filter: 'url(#soft)' }, g);
-
-    if (d.kind === 'mcu') {
-      faces(box(x, y, w, dp, 0.14), 'board');
-      faces(box(x, y, w * 0.6, dp * 0.6, 0.22, 0.14), 'chip');
-      const s = w * 0.3;
-      for (let i = -2; i <= 2; i++) {
-        const o = i * s * 0.36;
-        for (const [px, py] of [[x + s + 0.08, y + o], [x - s - 0.08, y + o], [x + o, y + s + 0.08], [x + o, y - s - 0.08]]) faces(box(px, py, 0.12, 0.12, 0.09, 0.14), 'pin');
-      }
-      el('polygon', { points: floorCircle(x - s * 0.55, y - s * 0.55, 0.07, 0.37, 10), class: 'dot1' }, g);
-    } else if (d.kind === 'sensor') {
-      faces(box(x, y, w, dp, h), 'body');
-      el('polygon', { points: floorCircle(x, y, w * 0.22, h + 0.001), class: 'eye' }, g);
-    } else if (d.kind === 'router') {
-      faces(box(x, y, w, dp, h), 'body');
-      for (const ax of [x - w * 0.32, x + w * 0.32]) {
-        const a = iso(ax, y - dp * 0.3, h);
-        const b = iso(ax, y - dp * 0.3, h + 1.1);
-        el('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], class: 'antenna' }, g);
-      }
-      el('polygon', { points: floorCircle(x + w * 0.38, y + dp * 0.5 - 0.001, 0.05, h * 0.5, 8), class: 'led' }, g);
-    } else if (d.kind === 'gateway') {
-      faces(box(x, y, w, dp, h), 'body');
-      const a = iso(x, y, h);
-      const b = iso(x, y, h + 1.4);
-      el('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], class: 'antenna thick' }, g);
-    } else if (d.kind === 'phone') {
-      faces(box(x, y, w, dp, h), 'body');
-      faces(box(x, y, w * 0.82, dp * 0.86, 0.01, h), 'screen');
-    } else if (d.kind === 'cloud') {
-      el('polygon', { points: floorCircle(x, y, 0.9, 0, 24), class: 'shadow faint', filter: 'url(#soft)' }, g);
-      const c = iso(x, y, z);
-      const puffs = [[-34, 6, 22], [-12, -8, 28], [16, -4, 26], [36, 8, 20], [0, 12, 26]];
-      for (const [dx, dy, r] of puffs) el('circle', { cx: c[0] + dx, cy: c[1] + dy, r, class: 'puff' }, g);
-      el('rect', { x: c[0] - 52, y: c[1] + 6, width: 104, height: 26, rx: 13, class: 'puff' }, g);
-      for (const [dx, dy, r] of puffs) el('circle', { cx: c[0] + dx, cy: c[1] + dy, r: r - 2, class: 'puff-in' }, g);
-      el('rect', { x: c[0] - 50, y: c[1] + 8, width: 100, height: 22, rx: 11, class: 'puff-in' }, g);
-    }
+    el('use', { href: `#ic-${d.icon}`, x: x.toFixed(1), y: y.toFixed(1) }, g);
     g.addEventListener('pointerdown', (e) => this.startDrag(e, d));
     g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.onPick({ type: 'device', id: d.id }, e); } });
   }
@@ -232,19 +178,17 @@ export class Scene {
   // ---------------------------------------------------------------- labels that never touch a line
   placeLabels() {
     const placed = [];
-    const devBoxes = [];
-    for (const g of this.root.querySelectorAll('.device')) {
+    const devBoxes = [...this.root.querySelectorAll('.device')].map((g) => {
       const b = g.getBBox();
-      devBoxes.push({ id: g.dataset.id, r: { x: b.x, y: b.y, w: b.width, h: b.height } });
-    }
-    // how many things a label rectangle would touch (0 = perfectly clear)
-    const hits = (r) => {
-      const rr = inflate(r, 4);
+      return { id: g.dataset.id, r: { x: b.x, y: b.y, w: b.width, h: b.height } };
+    });
+    const hits = (r, pad = 3) => {
+      const rr = inflate(r, pad);
       return this.segments.filter(([a, b]) => segHitsRect(a, b, rr)).length
         + devBoxes.filter((d) => overlap(inflate(r, 1), d.r)).length * 2
-        + placed.filter((p) => overlap(inflate(r, 6), p)).length * 3;
+        + placed.filter((q) => overlap(inflate(r, 5), q)).length * 3;
     };
-    const put = (text, cls, candidates, extra = {}) => {
+    const put = (text, cls, candidates, extra = {}, pad = 3) => {
       const t = el('text', { class: cls, 'text-anchor': 'middle', ...extra }, this.labelLayer);
       t.textContent = text;
       let best = candidates[0];
@@ -253,7 +197,7 @@ export class Scene {
         t.setAttribute('x', c[0].toFixed(1));
         t.setAttribute('y', c[1].toFixed(1));
         const b = t.getBBox();
-        const h = hits({ x: b.x, y: b.y, w: b.width, h: b.height });
+        const h = hits({ x: b.x, y: b.y, w: b.width, h: b.height }, pad);
         if (h < bestHits) { best = c; bestHits = h; }
         if (h === 0) break;
       }
@@ -269,25 +213,27 @@ export class Scene {
       const cx = r.x + r.w / 2;
       const half = d.tag.length * 3.8;
       const t = put(d.tag, 'label', [
-        [cx, r.y + r.h + 14], [r.x + r.w + 6 + half, r.y + r.h / 2 + 4], [r.x - 6 - half, r.y + r.h / 2 + 4],
-        [cx, r.y - 6], [cx + 34, r.y + r.h + 14], [cx - 34, r.y + r.h + 14], [cx, r.y + r.h + 30],
+        [cx, r.y + r.h + 13], [r.x + r.w + 6 + half, r.y + r.h / 2 + 4], [r.x - 6 - half, r.y + r.h / 2 + 4],
+        [cx, r.y - 6], [cx + 34, r.y + r.h + 13], [cx - 34, r.y + r.h + 13], [cx, r.y + r.h + 28],
       ], { 'data-id': d.id });
       t.addEventListener('pointerdown', (e) => this.startDrag(e, d));
     }
-    for (const { l, p, geo, z } of this.linkTags) {
+    // wire names first (they belong right next to their wire), then protocol names
+    const order = [...this.tags].sort((a, b) => (a.wire ? 0 : 1) - (b.wire ? 0 : 1));
+    for (const tag of order) {
+      const { geo } = tag;
       const cands = [];
-      for (const u of [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74]) {
-        const k = geo.u0 + (geo.u1 - geo.u0) * u;
-        const a = geo.at(k, 0, z);
-        const b = geo.at(k + 0.01, 0, z);
-        const dx = b[0] - a[0];
-        const dy = b[1] - a[1];
-        const n = Math.hypot(dx, dy) || 1;
-        for (const dist of [16, 26, 38]) for (const s of [1, -1]) cands.push([a[0] - (dy / n) * dist * s, a[1] + (dx / n) * dist * s + 4]);
+      for (const u of tag.at) {
+        const base = tag.wire
+          ? [tag.wire.a[0] + (tag.wire.b[0] - tag.wire.a[0]) * u, tag.wire.a[1] + (tag.wire.b[1] - tag.wire.a[1]) * u]
+          : [geo.s[0] + (geo.e[0] - geo.s[0]) * u, geo.s[1] + (geo.e[1] - geo.s[1]) * u];
+        const sides = tag.side ? [tag.side] : [1, -1];
+        const lift = tag.wire ? 3.2 : 4;
+        for (const dist of tag.dist) for (const s of sides) cands.push([base[0] + geo.n[0] * dist * s, base[1] + geo.n[1] * dist * s + lift]);
       }
-      const t = put(p.name, 'link-tag', cands, { 'data-id': l.id });
-      t.style.setProperty('--c', p.color);
-      t.addEventListener('click', (e) => this.onPick({ type: 'link', id: l.id }, e));
+      const t = put(tag.text, tag.cls, cands, { 'data-id': tag.id }, tag.pad ?? 3);
+      t.style.setProperty('--c', tag.color);
+      t.addEventListener('click', (e) => this.onPick({ type: 'link', id: tag.id }, e));
     }
   }
 
@@ -347,43 +293,57 @@ export class Scene {
 
   // ---------------------------------------------------------------- live signals
   /**
-   * Draw the signals on a live link at time T (ticks). Each tick leaves the side that is
-   * talking and travels to the other side; SCL always comes from the controller.
-   * `talking` ('from' | 'to' | '') lights the arrow of the current direction.
+   * Draw the signals of a live link at time T (ticks), each on its own wire: every tick leaves
+   * the side that drives that wire and travels toward the other end. Low sits on the wire, high
+   * is a step away from it, perpendicular. `signals[i]` describes wire i:
+   *   { level(tick) -> 0|1, driver(tick) -> 'from' | 'to' | null, active() -> 'from' | 'to' | '' }
    */
-  drawWave(linkId, tl, T, talking) {
+  drawWave(linkId, tl, T, signals) {
     const w = this.waves.get(linkId);
     if (!w) return;
-    const { geo, offs } = w;
-    const point = (fromStart, f, off, level) => {
-      const u = fromStart ? geo.u0 + f * (geo.u1 - geo.u0) : geo.u1 - f * (geo.u1 - geo.u0);
-      return geo.at(u, off, 0.03 + level * WAVE_H);
-    };
-    const path = (lineIdx, fromStart, levelOf, use) => {
-      const segs = [];
-      const k0 = Math.max(0, Math.floor(T - TRAVEL) - 1);
-      const k1 = Math.min(tl.ticks.length - 1, Math.floor(T));
-      for (let k = k0; k <= k1; k++) {
-        const tk = tl.ticks[k];
-        if (!use(tk)) continue;
-        const a = Math.max(0, (T - k - 1) / TRAVEL);
-        const b = Math.min(1, (T - k) / TRAVEL);
-        if (b > a) segs.push([a, b, levelOf(tk)]);
+    const pad = HEAD + 2;
+    w.wires.forEach((wire, i) => {
+      const sig = signals[i];
+      const len = Math.hypot(wire.b[0] - wire.a[0], wire.b[1] - wire.a[1]);
+      const ux = (wire.b[0] - wire.a[0]) / len;
+      const uy = (wire.b[1] - wire.a[1]) / len;
+      const span = Math.max(1, len - pad * 2);
+      const n = w.geo.n;
+      const at = (fromStart, f, level) => {
+        const d = pad + (fromStart ? f : 1 - f) * span;
+        return [wire.a[0] + ux * d + n[0] * AMP * level, wire.a[1] + uy * d + n[1] * AMP * level];
+      };
+      w.paths[i].from.classList.toggle('clock', !!sig.clock);
+      for (const side of ['from', 'to']) {
+        const segs = [];
+        const k0 = Math.max(0, Math.floor(T - TRAVEL) - 1);
+        const k1 = Math.min(tl.ticks.length - 1, Math.floor(T));
+        for (let k = k0; k <= k1; k++) {
+          const tk = tl.ticks[k];
+          if (sig.driver(tk) !== side) continue;
+          const a = Math.max(0, (T - k - 1) / TRAVEL);
+          const b = Math.min(1, (T - k) / TRAVEL);
+          if (b > a) segs.push([a, b, sig.level(tk)]);
+        }
+        segs.sort((p, q) => p[0] - q[0]);
+        let d = '';
+        let end = -1;
+        for (const [a, b, lv] of segs) {
+          d += (Math.abs(a - end) < 1e-6 ? ' L' : ' M') + pt(at(side === 'from', a, lv));
+          d += ' L' + pt(at(side === 'from', b, lv));
+          end = b;
+        }
+        w.paths[i][side].setAttribute('d', d.trim());
       }
-      segs.sort((p, q) => p[0] - q[0]);
-      let d = '';
-      let end = -1;
-      for (const [a, b, l] of segs) {
-        d += (Math.abs(a - end) < 1e-6 ? ' L' : ' M') + pt(point(fromStart, a, offs[lineIdx], l));
-        d += ' L' + pt(point(fromStart, b, offs[lineIdx], l));
-        end = b;
+      // on a two-way wire, the head pointing where the signal is going right now gets strong
+      if (wire.dir === 'both') {
+        const active = sig.active();
+        if (wire.active !== active) {
+          wire.active = active;
+          wire.path.setAttribute('marker-end', this.marker(w.color, active === 'from' ? '-on' : active === 'to' ? '-dim' : ''));
+          wire.path.setAttribute('marker-start', this.marker(w.color, active === 'to' ? '-on' : active === 'from' ? '-dim' : ''));
+        }
       }
-      return d.trim();
-    };
-    w.clock.setAttribute('d', path(0, true, (t) => t.scl, (t) => t.talker !== null));
-    w.fromSide.setAttribute('d', path(1, true, (t) => t.sda, (t) => t.talker === 'mcu'));
-    w.toSide.setAttribute('d', path(1, false, (t) => t.sda, (t) => t.talker === 'sensor'));
-    const g = this.heads.get(linkId);
-    if (g && g.dataset.talking !== talking) g.dataset.talking = talking;
+    });
   }
 }
