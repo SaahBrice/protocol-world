@@ -269,10 +269,17 @@ export class Inspector {
     p.fields.forEach((x, fi) => {
       const shade = fi % 2 ? 'b' : 'a';
       legend.push(`<span class="lg ${x.part} ${shade}" title="${esc(x.meaning)}">${esc(x.name)}</span>`);
-      for (const b of x.bytes) cells += `<span class="hx ${x.part} ${shade}" title="${esc(x.name)}: ${esc(x.meaning)}">${b === null ? '··' : b.toString(16).toUpperCase().padStart(2, '0')}</span>`;
+      for (const b of x.bytes) {
+        const ch = b !== null && b >= 32 && b < 127 ? ` '${String.fromCharCode(b)}'` : '';
+        cells += `<span class="hx ${x.part} ${shade}" title="${esc(x.name)}${esc(ch)}: ${esc(x.meaning)}">${b === null ? '··' : b.toString(16).toUpperCase().padStart(2, '0')}</span>`;
+      }
     });
+    // fields that are plain text (HTTP, JSON, MQTT topics) are also shown as text
+    const readable = p.fields.filter((x) => x.bytes.length > 3 && x.bytes.filter((b) => b !== null && ((b >= 32 && b < 127) || b === 10 || b === 13)).length / x.bytes.length > 0.8);
+    const asChar = (b) => (b === null ? '·' : b === 13 ? '' : b === 10 ? '\n' : b >= 32 && b < 127 ? String.fromCharCode(b) : '·');
+    const text = readable.map((x) => `<div class="tx"><span class="tx-k">${esc(x.name)}</span><pre>${esc(x.bytes.map(asChar).join('').trimEnd())}</pre></div>`).join('');
     return `<div class="hx-head"><span class="pk-name">${esc(p.name)}</span><span class="pk-size">${p.size} bytes</span>${p.lost ? '<span class="pk-lost">LOST</span>' : ''}</div>
-      <div class="hex">${cells}</div><div class="legend-row">${legend.join('')}</div>`;
+      <div class="hex">${cells}</div><div class="legend-row">${legend.join('')}</div>${text ? `<div class="texts">${text}</div>` : ''}`;
   }
 
   packetView() {

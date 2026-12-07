@@ -4,12 +4,12 @@
 // A byte of null means "computed by the radio hardware" (checksums, message integrity codes),
 // shown as ·· rather than invented.
 
-const str = (s) => [...s].map((c) => c.charCodeAt(0));
-const le16 = (v) => [v & 0xff, (v >> 8) & 0xff];
-const be16 = (v) => [(v >> 8) & 0xff, v & 0xff];
+export const str = (s) => [...s].map((c) => c.charCodeAt(0));
+export const le16 = (v) => [v & 0xff, (v >> 8) & 0xff];
+export const be16 = (v) => [(v >> 8) & 0xff, v & 0xff];
 const le32 = (v) => [v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff];
-const unknown = (n) => Array(n).fill(null);
-const f = (name, bytes, meaning, part = 'body') => ({ name, bytes, meaning, part });
+export const unknown = (n) => Array(n).fill(null);
+export const f = (name, bytes, meaning, part = 'body') => ({ name, bytes, meaning, part });
 
 /** Internet checksum (RFC 1071) over 16-bit words. */
 export function ipChecksum(bytes) {
@@ -64,8 +64,8 @@ export function mqttPublish(topic = 'home/temp', payload = '25.4') {
   return [0x30, body.length, ...body]; // PUBLISH, QoS 0
 }
 
-export function ipv4Header(payloadLength, src = [192, 168, 1, 23], dst = [203, 0, 113, 10]) {
-  const h = [0x45, 0x00, ...be16(20 + payloadLength), 0x1c, 0x46, 0x40, 0x00, 0x40, 0x06, 0x00, 0x00, ...src, ...dst];
+export function ipv4Header(payloadLength, src = [192, 168, 1, 23], dst = [203, 0, 113, 10], protocol = 6) {
+  const h = [0x45, 0x00, ...be16(20 + payloadLength), 0x1c, 0x46, 0x40, 0x00, 0x40, protocol, 0x00, 0x00, ...src, ...dst];
   const c = ipChecksum(h);
   h[10] = c >> 8;
   h[11] = c & 0xff;

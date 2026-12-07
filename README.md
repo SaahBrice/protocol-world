@@ -21,7 +21,12 @@ BLE (advertise, connect, notify 25.40 °C), Wi-Fi (an 802.11 frame carrying IPv4
 PUBLISH home/temp = 25.4, then the ACK), LoRa (a LoRaWAN uplink). Errors: out of range, weak
 signal with a retry, too far from the gateway. Checksums the radio computes are shown as ··.
 
-**Coming next:** the internet hop to the cloud (MQTT / HTTP).
+**The cloud hop** is live too: the router logs in to an MQTT broker and publishes home/temp with
+QoS 1 (CONNECT, CONNACK, PUBLISH, PUBACK); the phone POSTs JSON to a web API (201 Created); the
+LoRa gateway forwards the uplink over UDP (PUSH_DATA, PUSH_ACK). Errors: wrong MQTT password,
+missing HTTP token (401), gateway offline. Text fields are also shown as readable text.
+
+Every link in the world is now animated.
 
 ## Run it
 

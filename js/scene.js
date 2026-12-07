@@ -209,6 +209,8 @@ export class Scene {
     const w = this.waves.get(linkId);
     if (!w?.radio) return;
     const wire = w.wires[0];
+    // on a two-wire link (full-duplex), each packet rides the wire pointing its way
+    const wireFor = (by) => w.wires.find((x) => x.dir === (by === 'from' ? 'fwd' : 'back')) ?? wire;
     let n = 0;
     let active = '';
     for (const p of tl.packets) {
@@ -217,8 +219,9 @@ export class Scene {
       const lostAt = 0.55;
       const along = p.lost ? Math.min(f, lostAt) : f;
       const u = p.by === 'from' ? along : 1 - along;
-      const x = wire.a[0] + (wire.b[0] - wire.a[0]) * u;
-      const y = wire.a[1] + (wire.b[1] - wire.a[1]) * u;
+      const ww = wireFor(p.by);
+      const x = ww.a[0] + (ww.b[0] - ww.a[0]) * u;
+      const y = ww.a[1] + (ww.b[1] - ww.a[1]) * u;
       const e = w.pool[n++];
       e.setAttribute('display', '');
       e.setAttribute('transform', `translate(${x.toFixed(1)},${y.toFixed(1)})`);

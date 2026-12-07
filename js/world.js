@@ -49,9 +49,9 @@ export const LINKS = [
   { id: 'ble', from: 'mcuB', to: 'phone', protocol: 'ble', duplex: 'half', live: true, wires: [w(null, 'both')] },
   { id: 'wifi', from: 'mcuB', to: 'router', protocol: 'wifi', duplex: 'half', live: true, wires: [w(null, 'both')] },
   { id: 'lora', from: 'mcuB', to: 'lora', protocol: 'lora', duplex: 'half', live: true, wires: [w(null, 'both')] },
-  { id: 'net-phone', from: 'phone', to: 'cloud', protocol: 'net', duplex: 'full', quiet: true, wires: [w(null, 'fwd'), w(null, 'back')] },
-  { id: 'net-router', from: 'router', to: 'cloud', protocol: 'net', duplex: 'full', wires: [w(null, 'fwd'), w(null, 'back')] },
-  { id: 'net-lora', from: 'lora', to: 'cloud', protocol: 'net', duplex: 'full', quiet: true, wires: [w(null, 'fwd'), w(null, 'back')] },
+  { id: 'net-phone', from: 'phone', to: 'cloud', protocol: 'net', duplex: 'full', live: true, quiet: true, wires: [w(null, 'fwd'), w(null, 'back')] },
+  { id: 'net-router', from: 'router', to: 'cloud', protocol: 'net', duplex: 'full', live: true, wires: [w(null, 'fwd'), w(null, 'back')] },
+  { id: 'net-lora', from: 'lora', to: 'cloud', protocol: 'net', duplex: 'full', live: true, quiet: true, wires: [w(null, 'fwd'), w(null, 'back')] },
 ];
 
 export const DUPLEX = {

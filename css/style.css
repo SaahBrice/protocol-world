@@ -224,6 +224,9 @@ main { position: relative; height: 100%; }
 .hx.layer { background: color-mix(in srgb, var(--c) 8%, white); }
 .hx.layer.b { background: color-mix(in srgb, var(--c) 14%, white); }
 .hx.check { background: var(--paper); outline: 1px dashed #c3cad3; color: var(--muted); }
+.texts { display: grid; gap: 6px; margin-top: 10px; }
+.tx-k { font: 600 10px var(--ui); letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+.tx pre { margin: 2px 0 0; padding: 6px 8px; border-radius: 6px; background: var(--soft); font: 11.5px/1.45 var(--mono); white-space: pre-wrap; word-break: break-all; }
 .legend-row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
 .lg { font: 600 10px var(--ui); padding: 2px 7px; border-radius: 999px; background: #eef1f5; color: var(--ink-2); }
 .lg.b { background: #e2e7ee; }

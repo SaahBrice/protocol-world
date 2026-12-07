@@ -12,6 +12,7 @@ import { registerRead, hex } from './i2c.js';
 import { accelRead } from './spi.js';
 import { transfer, receive, asText, TICKS_PER_BIT } from './uart.js';
 import { blePackets, wifiPackets, loraPackets, schedule } from './radio.js';
+import { mqttPackets, httpPackets, forwarderPackets } from './internet.js';
 
 // ---------------------------------------------------------------- I2C
 function i2cMake(opts) {
@@ -200,5 +201,48 @@ const LORA = {
   key: { from: 'MCU B', to: 'Gateway' },
 };
 
-export const SPECS = { i2c: I2C, spi: SPI, 'uart-gps': UART_GPS, 'uart-ab': UART_AB, ble: BLE, wifi: WIFI, lora: LORA };
+// ---------------------------------------------------------------- internet to the cloud
+const NET_ROUTER = {
+  radio: true,
+  make: (opts) => schedule(mqttPackets({ refused: !!opts.refused }), { fly: 26, gap: 8 }),
+  scenarios: [
+    { id: 'ok', label: 'Right password', tag: 'PUBACK', good: true, options: {} },
+    { id: 'auth', label: 'Wrong password', tag: 'REFUSED', options: { refused: true } },
+  ],
+  result: (tl) => (tl.packets.length === 2
+    ? { bad: 'Refused', calc: 'CONNACK return code 5: not authorized, so nothing was published' }
+    : { big: 'Published', calc: 'home/temp = "25.4", confirmed with PUBACK (QoS 1)' }),
+  key: { from: 'Router', to: 'Cloud' },
+};
+
+const NET_PHONE = {
+  radio: true,
+  make: (opts) => schedule(httpPackets({ token: !opts.noToken }), { fly: 30 }),
+  scenarios: [
+    { id: 'ok', label: 'With access token', tag: '201', good: true, options: {} },
+    { id: 'token', label: 'Token missing', tag: '401', options: { noToken: true } },
+  ],
+  result: (tl) => (tl.packets[1].name === '401'
+    ? { bad: '401 Unauthorized', calc: 'the request had no access token, so the server refused it' }
+    : { big: '201 Created', calc: 'POST /api/readings {"temp":25.4} was saved' }),
+  key: { from: 'Phone', to: 'Cloud' },
+};
+
+const NET_LORA = {
+  radio: true,
+  make: (opts) => schedule(forwarderPackets({ offline: !!opts.offline }), { fly: 30 }),
+  scenarios: [
+    { id: 'ok', label: 'Internet up', tag: 'PUSH_ACK', good: true, options: {} },
+    { id: 'offline', label: 'Gateway offline', tag: 'LOST', options: { offline: true } },
+  ],
+  result: (tl) => (tl.packets[0].lost
+    ? { bad: 'Lost', calc: 'no internet: the forwarded uplink never reached the network server' }
+    : { big: 'Forwarded', calc: 'RSSI -97 dBm, SNR 7.5 dB, acknowledged with PUSH_ACK' }),
+  key: { from: 'Gateway', to: 'Cloud' },
+};
+
+export const SPECS = {
+  i2c: I2C, spi: SPI, 'uart-gps': UART_GPS, 'uart-ab': UART_AB, ble: BLE, wifi: WIFI, lora: LORA,
+  'net-router': NET_ROUTER, 'net-phone': NET_PHONE, 'net-lora': NET_LORA,
+};
 export { hex };
