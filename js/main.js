@@ -6,6 +6,7 @@ import { Sim } from './sim.js';
 import { Inspector } from './inspector.js';
 import { SPECS } from './protocols/index.js';
 import { DEVICES, HOME } from './world.js';
+import { Zones } from './zones.js';
 
 const $ = (s) => document.querySelector(s);
 const STORE = 'protocol-world.layout';
@@ -35,13 +36,69 @@ const pick = (sel) => {
   inspector.open(sel, sel ? scene.rectOf(sel) : null);
 };
 
+const zones = new Zones();
+
 const scene = new Scene($('#world'), {
+  zones,
   onPick: pick,
   onMoved: (done) => { render(); if (done) saveLayout(); },
+  onZoneDrawn: (rect) => {
+    $('#zone').setAttribute('aria-pressed', 'false');
+    if (!rect) return;
+    const z = zones.add(rect);
+    scene.build(false);
+    render();
+    inspector.focusName = true;
+    pick({ type: 'zone', id: z.id });
+  },
 });
+
+/** What a zone groups right now (devices by position, zones by nesting). */
+function zoneInfo(id) {
+  const z = zones.get(id);
+  if (!z) return null;
+  const sup = zones.isSuper(z);
+  return { zone: z, super: sup, color: sup ? '#5c6672' : z.color, devices: zones.devicesIn(z, scene.devicePoints()), inner: zones.innerZones(z) };
+}
+
+// ------------------------------------------------------------------ undo for deletions
+let undoState = null;
+let toastTimer = 0;
+function toast(text) {
+  const t = $('#toast');
+  t.querySelector('span').textContent = text;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; undoState = null; }, 7000);
+}
+$('#toast button').addEventListener('click', () => {
+  if (!undoState) return;
+  zones.restore(undoState);
+  undoState = null;
+  $('#toast').hidden = true;
+  scene.build(false);
+  render();
+});
+
+function deleteZone(id, mode) {
+  const z = zones.get(id);
+  if (!z) return;
+  undoState = zones.snapshot();
+  const before = zones.removed.size;
+  zones.remove(id, mode, scene.devicePoints());
+  pick(null);
+  scene.build(false);
+  render();
+  const devs = zones.removed.size - before;
+  toast(mode === 'all' && devs ? `"${z.name}" and ${devs} device${devs > 1 ? 's' : ''} deleted` : `Zone "${z.name}" deleted`);
+}
 
 const inspector = new Inspector($('#inspector'), {
   getSim: (id) => sims.get(id),
+  zoneInfo,
+  removed: () => zones.removed,
+  onZoneRename: (id, name) => { zones.rename(id, name); scene.build(false); render(); inspector.render(); },
+  onZoneDelete: deleteZone,
   onClose: () => pick(null),
   onPick: pick,
   onScenario: (linkId, id) => {
@@ -110,15 +167,24 @@ $('#zoom-out').addEventListener('click', () => scene.zoom(0.8));
 $('#reset').addEventListener('click', () => {
   for (const d of DEVICES) d.at = [...HOME[d.id]];
   localStorage.removeItem(STORE);
+  zones.removed = new Set();
+  zones.makeDefaults(scene.devicePoints());
+  pick(null);
   scene.build(true);
   render();
+});
+$('#zone').addEventListener('click', () => {
+  const on = !scene.zoneMode;
+  scene.setZoneMode(on);
+  $('#zone').setAttribute('aria-pressed', String(on));
 });
 
 document.addEventListener('keydown', (e) => {
   if (e.target.closest('input, textarea')) return;
   if (e.key === ' ' && !e.target.closest('button, [role="button"]')) { e.preventDefault(); playBtn.click(); }
   else if (e.key === 'ArrowRight') { e.preventDefault(); $('#step').click(); }
-  else if (e.key === 'Escape') pick(null);
+  else if (e.key === 'Escape') { pick(null); scene.setZoneMode(false); $('#zone').setAttribute('aria-pressed', 'false'); }
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && scene.selected?.type === 'zone') deleteZone(scene.selected.id, 'zone');
   else if (e.key === '+' || e.key === '=') scene.zoom(1.25);
   else if (e.key === '-') scene.zoom(0.8);
   else if (e.key === '0') scene.fit();

@@ -31,7 +31,11 @@ const icon = (name) => `<svg viewBox="0 0 16 16" aria-hidden="true">${ICONS[name
 
 export class Inspector {
   /** getSim(linkId) returns the playback of a live link (its timeline, time and scenario). */
-  constructor(win, { onClose, onPick, onScenario, getSim }) {
+  constructor(win, { onClose, onPick, onScenario, getSim, zoneInfo, onZoneRename, onZoneDelete, removed }) {
+    this.removed = removed ?? (() => new Set());
+    this.zoneInfo = zoneInfo;
+    this.onZoneRename = onZoneRename;
+    this.onZoneDelete = onZoneDelete;
     this.win = win;
     this.onClose = onClose;
     this.onPick = onPick;
@@ -105,7 +109,13 @@ export class Inspector {
     let body;
     let tabs = '';
     let help = '';
-    if (sel.type === 'device') {
+    if (sel.type === 'zone') {
+      const info = this.zoneInfo(sel.id);
+      if (!info) { this.onClose(); return; }
+      color = info.color;
+      title = `${esc(info.zone.name)} <span class="w-route">${info.super ? 'super zone' : 'zone'}</span>`;
+      body = this.zoneView(info);
+    } else if (sel.type === 'device') {
       const d = device(sel.id);
       title = esc(d.name);
       body = this.deviceView(d);
@@ -139,12 +149,37 @@ export class Inspector {
     for (const b of this.win.querySelectorAll('[data-tab]')) b.addEventListener('click', () => { this.tab = b.dataset.tab; this.lastStep = -2; this.render(); });
     for (const b of this.win.querySelectorAll('[data-pick]')) b.addEventListener('click', () => { const [type, id] = b.dataset.pick.split(':'); this.onPick({ type, id }); });
     for (const b of this.win.querySelectorAll('[data-scenario]')) b.addEventListener('click', () => this.onScenario(this.live.id, b.dataset.scenario));
+    const name = this.win.querySelector('[data-zone-name]');
+    if (name) {
+      const commit = () => this.onZoneRename(sel.id, name.value);
+      name.addEventListener('change', commit);
+      name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); name.blur(); } e.stopPropagation(); });
+      if (this.focusName) { this.focusName = false; requestAnimationFrame(() => { name.focus(); name.select(); }); }
+    }
+    for (const b of this.win.querySelectorAll('[data-delete]')) b.addEventListener('click', () => this.onZoneDelete(sel.id, b.dataset.delete));
+    if (sel.type === 'zone') return;
     this.update(true);
   }
 
   // ------------------------------------------------------------------ views
+  /** A zone: its name, what it groups, and the three ways to delete it. */
+  zoneView({ zone, devices, inner }) {
+    const chips = devices.map((id) => `<button class="member" data-pick="device:${id}">${esc(device(id).tag)}</button>`).join('');
+    const zchips = inner.map((z) => `<button class="member zone-chip" style="--z:${z.color}" data-pick="zone:${z.id}">${esc(z.name)}</button>`).join('');
+    const del = [
+      ['zone', 'Delete zone only', 'what it groups stays'],
+      ...(inner.length ? [['zones', 'Delete with inner zones', `${inner.length} zone${inner.length > 1 ? 's' : ''} inside go too`]] : []),
+      ...(devices.length ? [['all', 'Delete with everything inside', `${devices.length} device${devices.length > 1 ? 's' : ''} and their links go too`]] : []),
+    ];
+    return `<label class="zname"><span>Name</span><input data-zone-name value="${esc(zone.name)}" maxlength="40" spellcheck="false"></label>
+      ${inner.length ? `<div class="members"><span class="mk">Zones</span>${zchips}</div>` : ''}
+      <div class="members"><span class="mk">Devices</span>${chips || '<span class="none">none yet: drag devices in</span>'}</div>
+      <div class="deletes">${del.map(([mode, label, hint]) => `<button class="del${mode === 'all' ? ' danger' : ''}" data-delete="${mode}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg><span class="dl">${label}</span><span class="dh">${hint}</span></button>`).join('')}</div>`;
+  }
+
   deviceView(d) {
-    const links = LINKS.filter((l) => l.from === d.id || l.to === d.id);
+    const gone = this.removed();
+    const links = LINKS.filter((l) => (l.from === d.id || l.to === d.id) && !gone.has(l.from) && !gone.has(l.to));
     const rows = links.map((l) => {
       const p = PROTOCOLS[l.protocol];
       const out = l.from === d.id;

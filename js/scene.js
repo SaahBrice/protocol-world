@@ -61,10 +61,13 @@ function linkGeometry(l) {
 }
 
 export class Scene {
-  constructor(svg, { onPick, onMoved }) {
+  constructor(svg, { onPick, onMoved, zones, onZoneDrawn }) {
     this.svg = svg;
     this.onPick = onPick;
     this.onMoved = onMoved;
+    this.zones = zones;
+    this.onZoneDrawn = onZoneDrawn;
+    this.zoneMode = false;
     this.selected = null;
     this.waves = new Map();
     this.drag = null;
@@ -101,6 +104,9 @@ export class Scene {
     this.root?.remove();
     this.root = el('g', {}, svg);
     this.waves.clear();
+    // first visit: zones around the starting layout
+    if (!this.zones.loaded && !this.zones.list.length) this.zones.makeDefaults(this.devicePoints());
+    this.zoneLayer = el('g', { class: 'zones' }, this.root);
     const links = el('g', { class: 'links' }, this.root);
     this.waveLayer = el('g', { class: 'waves' }, this.root);
     const devices = el('g', { class: 'devices' }, this.root);
@@ -110,9 +116,11 @@ export class Scene {
     this.tags = [];
     this.inlineLabels = [];
     const depth = (d) => { const [x, y] = world(d.at); return x + y; };
-    for (const d of [...DEVICES].sort((p, q) => depth(p) - depth(q))) this.drawDevice(d, devices);
-    for (const l of LINKS) this.drawLink(l, links);
-    this.placeLabels();
+    const gone = this.zones.removed;
+    for (const d of DEVICES.filter((x) => !gone.has(x.id)).sort((p, q) => depth(p) - depth(q))) this.drawDevice(d, devices);
+    for (const l of LINKS.filter((x) => !gone.has(x.from) && !gone.has(x.to))) this.drawLink(l, links);
+    const zoneLabels = this.drawZones();
+    this.placeLabels(zoneLabels);
     if (this.selected) this.select(this.selected);
     if (fit) this.fit();
   }
@@ -257,10 +265,66 @@ export class Scene {
     g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.onPick({ type: 'device', id: d.id }, e); } });
   }
 
+  /** Screen point of every device still in the world. */
+  devicePoints() {
+    return DEVICES.filter((d) => !this.zones.removed.has(d.id)).map((d) => ({ id: d.id, p: screenOf(d) }));
+  }
+
+  // ---------------------------------------------------------------- zones
+  /** Draw zones (largest first, so smaller ones sit on top); return their label rectangles. */
+  drawZones() {
+    const rects = [];
+    const devBoxes = [...this.root.querySelectorAll('.device')].map((g) => g.getBBox());
+    const zs = [...this.zones.list].sort((a, b) => b.w * b.h - a.w * a.h);
+    for (const z of zs) {
+      const sup = this.zones.isSuper(z);
+      const g = el('g', { class: `zone${sup ? ' super' : ''}`, 'data-zone': z.id }, this.zoneLayer);
+      g.style.setProperty('--z', sup ? '#5c6672' : z.color);
+      el('rect', { x: z.x, y: z.y, width: z.w, height: z.h, rx: sup ? 22 : 16, class: 'zone-area' }, g);
+      // only the border is clickable, so the space inside stays free for panning
+      el('rect', { x: z.x, y: z.y, width: z.w, height: z.h, rx: sup ? 22 : 16, class: 'zone-hit' }, g);
+      const t = el('text', { class: `zone-label${sup ? ' super' : ''}`, 'data-zone': z.id }, this.labelLayer);
+      t.style.setProperty('--z', sup ? '#5c6672' : z.color);
+      t.textContent = sup ? z.name.toUpperCase() : z.name;
+      // a corner of the zone where the name touches no line and no device
+      const corners = [['start', z.x + 14, z.y + 20], ['end', z.x + z.w - 14, z.y + 20], ['start', z.x + 14, z.y + z.h - 10], ['end', z.x + z.w - 14, z.y + z.h - 10]];
+      let best = corners[0];
+      let bestHits = Infinity;
+      for (const c of corners) {
+        t.setAttribute('text-anchor', c[0]);
+        t.setAttribute('x', c[1]);
+        t.setAttribute('y', c[2]);
+        const b = t.getBBox();
+        const r = inflate({ x: b.x, y: b.y, w: b.width, h: b.height }, 3);
+        const h = this.segments.filter(([a, bb]) => segHitsRect(a, bb, r)).length
+          + devBoxes.filter((d) => overlap(r, { x: d.x, y: d.y, w: d.width, h: d.height })).length * 2
+          + rects.filter((q) => overlap(r, q)).length * 3;
+        if (h < bestHits) { best = c; bestHits = h; }
+        if (h === 0) break;
+      }
+      t.setAttribute('text-anchor', best[0]);
+      t.setAttribute('x', best[1]);
+      t.setAttribute('y', best[2]);
+      const b = t.getBBox();
+      rects.push({ x: b.x, y: b.y, w: b.width, h: b.height });
+    }
+    return rects;
+  }
+
+  setZoneMode(on) {
+    this.zoneMode = on;
+    this.svg.classList.toggle('zoning', on);
+  }
+
+  svgPoint(e) {
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(this.svg.getScreenCTM().inverse());
+    return [p.x, p.y];
+  }
+
   // ---------------------------------------------------------------- labels that never touch a line
-  placeLabels() {
-    // wire names already sit on their arrows: other labels keep clear of them
-    const placed = this.inlineLabels.map(([x, y]) => ({ x: x - 12, y: y - 6, w: 24, h: 12 }));
+  placeLabels(zoneLabels = []) {
+    // wire names already sit on their arrows, zone names in their corners: other labels keep clear
+    const placed = [...this.inlineLabels.map(([x, y]) => ({ x: x - 12, y: y - 6, w: 24, h: 12 })), ...zoneLabels];
     const devBoxes = [...this.root.querySelectorAll('.device')].map((g) => {
       const b = g.getBBox();
       return { id: g.dataset.id, r: { x: b.x, y: b.y, w: b.width, h: b.height } };
@@ -291,7 +355,7 @@ export class Scene {
       return t;
     };
 
-    for (const d of DEVICES) {
+    for (const d of DEVICES.filter((x) => !this.zones.removed.has(x.id))) {
       const r = devBoxes.find((b) => b.id === d.id).r;
       const cx = r.x + r.w / 2;
       const half = d.tag.length * 3.8;
@@ -328,7 +392,7 @@ export class Scene {
   }
 
   startDrag(e, d) {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || this.zoneMode) return;
     e.preventDefault();
     try { this.svg.setPointerCapture(e.pointerId); } catch { /* synthetic events have no real pointer */ }
     this.drag = { d, start: [e.clientX, e.clientY], grab: this.toLayout(e), at0: [...d.at], moved: false };
@@ -343,11 +407,29 @@ export class Scene {
     }, { passive: false });
     // dragging empty canvas pans; a click on empty canvas closes the inspector
     this.svg.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || this.drag || e.target.closest('.device, .link, .label, .link-tag')) return;
+      if (e.button !== 0) return;
+      // zone tool: drag out a rectangle anywhere
+      if (this.zoneMode) {
+        e.preventDefault();
+        try { this.svg.setPointerCapture(e.pointerId); } catch { /* synthetic */ }
+        const p = this.svgPoint(e);
+        this.drawing = { p0: p, rect: el('rect', { class: 'zone-preview', x: p[0], y: p[1], width: 0, height: 0, rx: 16 }, this.root) };
+        return;
+      }
+      if (this.drag || e.target.closest('.device, .link, .label, .link-tag')) return;
       try { this.svg.setPointerCapture(e.pointerId); } catch { /* synthetic */ }
-      this.pan = { start: [e.clientX, e.clientY], view: { ...this.view }, scale: 1 / this.svg.getScreenCTM().a, moved: false };
+      const zone = e.target.closest('[data-zone]')?.dataset.zone ?? null;
+      this.pan = { start: [e.clientX, e.clientY], view: { ...this.view }, scale: 1 / this.svg.getScreenCTM().a, moved: false, zone };
     });
     this.svg.addEventListener('pointermove', (e) => {
+      if (this.drawing) {
+        const [x0, y0] = this.drawing.p0;
+        const [x1, y1] = this.svgPoint(e);
+        const r = { x: Math.min(x0, x1), y: Math.min(y0, y1), width: Math.abs(x1 - x0), height: Math.abs(y1 - y0) };
+        for (const [k, v] of Object.entries(r)) this.drawing.rect.setAttribute(k, v.toFixed(1));
+        this.drawing.last = r;
+        return;
+      }
       const pn = this.pan;
       if (pn) {
         const dx = e.clientX - pn.start[0];
@@ -371,11 +453,20 @@ export class Scene {
       }
     });
     const end = (e) => {
+      if (this.drawing) {
+        const r = this.drawing.last;
+        this.drawing.rect.remove();
+        this.drawing = null;
+        this.setZoneMode(false);
+        if (r && r.width > 24 && r.height > 24) this.onZoneDrawn?.({ x: r.x, y: r.y, w: r.width, h: r.height });
+        else this.onZoneDrawn?.(null);
+        return;
+      }
       if (this.pan) {
-        const moved = this.pan.moved;
+        const { moved, zone } = this.pan;
         this.pan = null;
         this.svg.classList.remove('panning');
-        if (!moved) this.onPick(null);
+        if (!moved) this.onPick(zone ? { type: 'zone', id: zone } : null);
         return;
       }
       const g = this.drag;
@@ -393,11 +484,13 @@ export class Scene {
     this.selected = sel;
     for (const e of this.svg.querySelectorAll('.selected')) e.classList.remove('selected');
     if (!sel) return;
-    for (const e of this.svg.querySelectorAll(`[data-id="${sel.id}"]`)) e.classList.add('selected');
+    const attr = sel.type === 'zone' ? 'data-zone' : 'data-id';
+    for (const e of this.svg.querySelectorAll(`[${attr}="${sel.id}"]`)) e.classList.add('selected');
   }
 
   /** Screen rectangle of a device or link, to open the inspector next to it. */
   rectOf(sel) {
+    if (sel.type === 'zone') return this.root.querySelector(`.zone[data-zone="${sel.id}"] .zone-area`)?.getBoundingClientRect();
     const e = this.root.querySelector(`.${sel.type === 'device' ? 'device' : 'link'}[data-id="${sel.id}"]`);
     return e?.getBoundingClientRect();
   }
