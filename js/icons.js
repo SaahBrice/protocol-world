@@ -169,6 +169,100 @@ function cloud() {
     + `<g stroke="#9fb1c5" stroke-width="2.5">${under}</g>${under}${body}${hi}`;
 }
 
+
+/** Strain-gauge bridge: a foil gauge (zig-zag grid) bonded to a steel spindle section. */
+function straingauge() {
+  let grid = '';
+  for (let i = 0; i < 7; i++) {
+    const x = -0.45 + i * 0.15;
+    grid += poly([P(x, -0.35, 0.36), P(x + 0.06, -0.35, 0.36), P(x + 0.06, 0.35, 0.36), P(x, 0.35, 0.36)], '#c8792d');
+  }
+  return shadow(2.2, 1.2)
+    + box(0, 0, 2.2, 1.1, 0.34, 0, METAL, '#8d97a3')
+    + box(0, 0, 1.2, 0.9, 0.02, 0.34, ['#f1e3c3', '#dccba3', '#c9b78d'])
+    + grid
+    + box(-0.75, 0, 0.24, 0.5, 0.05, 0.34, ['#c8792d', '#a9631f', '#8f5419']);
+}
+
+/** A small ADC chip on a breakout. */
+const adc = () => breakout('<path d="M-6 3 Q-3 -6 0 0 T6 -3"/><path d="M-6 5 H6"/>', qfp(0, -0.2, 0.55, 0.13));
+
+function battery() {
+  return shadow(1.6, 1)
+    + box(0, 0, 1.6, 0.9, 0.55, 0, ['#3d4652', '#2b333d', '#1c2430'], '#141b26')
+    + box(0, 0, 1.2, 0.6, 0.01, 0.55, ['#40c057', '#2f9e44', '#2b8a3e'])
+    + box(0.85, 0, 0.12, 0.3, 0.3, 0.12, METAL);
+}
+
+/** Bike computer on the handlebar. */
+function headunit() {
+  return shadow(1.4, 1)
+    + box(0, 0, 1.4, 1.0, 0.22, 0, ['#2a3240', '#1c232e', '#151b24'], '#0f141b')
+    + poly([P(-0.55, -0.4, 0.221), P(0.55, -0.4, 0.221), P(0.55, 0.38, 0.221), P(-0.55, 0.38, 0.221)], '#20303f')
+    + `<path d="${['M', P(-0.4, 0.2, 0.23), 'L', P(-0.1, -0.1, 0.23), 'L', P(0.1, 0.05, 0.23), 'L', P(0.4, -0.25, 0.23)].map((v) => (Array.isArray(v) ? v.map((n) => n.toFixed(1)).join(' ') : v)).join(' ')}" fill="none" stroke="#3ddc97" stroke-width="1.4"/>`;
+}
+
+/** 2G modem module with a SIM slot and a stub antenna. */
+function modem() {
+  const a = P(0.55, -0.3, 0.3);
+  const b = P(0.55, -0.3, 1.5);
+  return shadow(1.8, 1.4)
+    + box(0, 0, 1.8, 1.4, 0.13, 0, BREAKOUT, '#1e3150')
+    + box(-0.15, 0, 1.0, 0.9, 0.16, 0.13, METAL, '#8d97a3')
+    + box(-0.45, 0.55, 0.6, 0.18, 0.05, 0.13, ['#d4b062', '#b8963f', '#9c7c2c'])
+    + `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#2b333d" stroke-width="3" stroke-linecap="round"/>`;
+}
+
+/** Power board: wide board with big capacitors and a heat sink. */
+function powerboard() {
+  let fins = '';
+  for (let i = 0; i < 5; i++) fins += box(-0.7 + i * 0.18, -0.25, 0.06, 0.7, 0.35, 0.16, ['#c3cad3', '#9aa5b2', '#8a94a3']);
+  return shadow(3, 2)
+    + box(0, 0, 3, 2, 0.16, 0, BOARD, '#141b26')
+    + fins
+    + ellipse(0.7, -0.4, 0.17, 0.28, '#2b4c7e') + ellipse(0.7, -0.4, 0.62, 0.28, '#3b5f96')
+    + ellipse(1.15, 0.3, 0.17, 0.24, '#2b4c7e') + ellipse(1.15, 0.3, 0.55, 0.24, '#3b5f96')
+    + header(-0.3, 0.85, 1.6, 6, 0.16);
+}
+
+/** Cell tower (2G). */
+function tower() {
+  const pt = (x, y, z) => P(x, y, z).map((n) => n.toFixed(1)).join(' ');
+  return shadow(1, 1)
+    + `<g fill="none" stroke="#3a4452" stroke-width="2" stroke-linejoin="round"><path d="M${pt(-0.4, 0.4, 0)} L${pt(0, 0, 4)} L${pt(0.4, -0.4, 0)} M${pt(-0.3, 0.3, 1)} L${pt(0.3, -0.3, 1)} M${pt(-0.2, 0.2, 2)} L${pt(0.2, -0.2, 2)} M${pt(-0.3, 0.3, 1)} L${pt(0.2, -0.2, 2)}"/></g>`
+    + box(0, 0, 0.18, 0.18, 0.7, 3.6, ['#e9edf2', '#c3cad3', '#9aa5b2']);
+}
+
+/** SD card for logs. */
+function sdcard() {
+  return shadow(1.1, 1.4)
+    + poly([P(-0.5, -0.65, 0.08), P(0.25, -0.65, 0.08), P(0.5, -0.4, 0.08), P(0.5, 0.65, 0.08), P(-0.5, 0.65, 0.08)], '#2b3441', '#141b26')
+    + box(0, 0.45, 0.9, 0.12, 0.02, 0.08, ['#d4b062', '#b8963f', '#9c7c2c'])
+    + poly([P(-0.35, -0.45, 0.09), P(0.3, -0.45, 0.09), P(0.3, 0.2, 0.09), P(-0.35, 0.2, 0.09)], '#e9edf2');
+}
+
+/** HC-SR04-style ultrasonic sensor: board with two transducers. */
+function ultrasonic() {
+  const can = (y) => box(0.05, y, 0.7, 0.7, 0.5, 0.13, METAL, '#8d97a3') + ellipse(0.05, y, 0.631, 0.28, '#2b333d');
+  return shadow(1.4, 2.2)
+    + box(0, 0, 1.2, 2.2, 0.13, 0, BREAKOUT, '#1e3150')
+    + can(-0.55) + can(0.55)
+    + header(-0.5, 0, 0.18, 1, 0.13);
+}
+
+/** Solar panel on a small stand. */
+function solar() {
+  let cells = '';
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) {
+    const x = -0.9 + i * 0.45;
+    const y = -0.6 + j * 0.42;
+    cells += poly([P(x, y, 0.9), P(x + 0.4, y, 0.9), P(x + 0.4, y + 0.37, 0.9 - 0.1), P(x, y + 0.37, 0.9 - 0.1)], '#244a86', '#8fb3e3');
+  }
+  const a = P(0, 0.2, 0);
+  const b = P(0, 0.2, 0.75);
+  return shadow(2, 1.4) + `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#8a94a3" stroke-width="3"/>` + cells;
+}
+
 export const ICONS = {
   mcu: { draw: mcu, reach: 46 },
   temp: { draw: temp, reach: 26 },
@@ -178,6 +272,16 @@ export const ICONS = {
   router: { draw: router, reach: 30 },
   gateway: { draw: gateway, reach: 22 },
   cloud: { draw: cloud, reach: 44 },
+  straingauge: { draw: straingauge, reach: 30 },
+  adc: { draw: adc, reach: 26 },
+  battery: { draw: battery, reach: 24 },
+  headunit: { draw: headunit, reach: 22 },
+  modem: { draw: modem, reach: 26 },
+  powerboard: { draw: powerboard, reach: 38 },
+  tower: { draw: tower, reach: 20 },
+  sdcard: { draw: sdcard, reach: 20 },
+  ultrasonic: { draw: ultrasonic, reach: 30 },
+  solar: { draw: solar, reach: 28 },
 };
 
 /** Put every icon in <defs> once. */

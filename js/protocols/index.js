@@ -13,6 +13,9 @@ import { accelRead } from './spi.js';
 import { transfer, receive, asText, TICKS_PER_BIT } from './uart.js';
 import { blePackets, wifiPackets, loraPackets, schedule } from './radio.js';
 import { mqttPackets, httpPackets, forwarderPackets } from './internet.js';
+import { antPowerPackets, blePowerPackets, mqttPublish, str } from './radio.js';
+import { spiRead } from './spi.js';
+import { bridgeSignal, ultrasonicPing } from './signals.js';
 
 // ---------------------------------------------------------------- I2C
 function i2cMake(opts) {
@@ -241,7 +244,177 @@ const NET_LORA = {
   key: { from: 'Gateway', to: 'Cloud' },
 };
 
+// ================================================================ project systems
+const xor = (bytes) => bytes.reduce((x, b) => x ^ b, 0);
+const withXor = (bytes) => [...bytes, xor(bytes)];
+
+/** A UART link built from lines of text or bytes, with a result telling what each side received. */
+function uartLink({ lines, key, check }) {
+  const tl0 = () => transfer(lines);
+  return {
+    make(opts) { const tl = tl0(); tl.opts = opts; return tl; },
+    scenarios: [
+      { id: 'ok', label: 'Same baud rate', tag: 'OK', good: true, options: {} },
+      { id: 'baud', label: 'Receiver at the wrong baud', tag: 'GARBAGE', options: { receiverBit: (BIT * 9600) / 14400 } },
+    ],
+    signals: () => lines.map((l) => ({ level: (t) => t[l.key], driver: (t) => (t[`${l.key}On`] ? (l.by === 'mcu' ? 'from' : 'to') : null), active: () => '' })),
+    rows: lines.map((l) => ({ name: l.key.toUpperCase(), level: (t) => t[l.key], who: (t) => (t[`${l.key}On`] ? l.by : 'idle') })),
+    result(tl) {
+      const got = lines.map((l) => receive(tl.ticks, l.key, tl.opts.receiverBit ?? BIT).map((c) => c.code));
+      const sent = lines.map((l) => l.bytes ?? [...l.text].map((c) => c.charCodeAt(0)));
+      const ok = got.every((g, i) => g.length === sent[i].length && g.every((b, k) => b === sent[i][k]));
+      return ok ? check(got) : { bad: 'Garbage', calc: 'sampled at the wrong times: the frame is corrupted' };
+    },
+    key,
+  };
+}
+
+const M31_ANALOG = {
+  analog: true,
+  make: (opts) => bridgeSignal({ broken: !!opts.broken }),
+  scenarios: [
+    { id: 'ok', label: 'Rider pedalling', tag: 'TORQUE', good: true, options: {} },
+    { id: 'broken', label: 'Broken gauge wire', tag: 'FLAT', options: { broken: true } },
+  ],
+  signals: () => [
+    { level: (t) => t.pos, driver: () => 'from', active: () => '' },
+    { level: (t) => t.neg, driver: () => 'from', active: () => '' },
+  ],
+  rows: [{ name: 'SIG+', level: (t) => t.pos, who: () => 'mcu' }, { name: 'SIG-', level: (t) => t.neg, who: () => 'mcu' }],
+  result: (tl) => (tl.broken ? { bad: 'No torque', calc: 'the bridge output stays at its mid point' } : { big: 'Torque signal', calc: 'the ADC measures SIG+ minus SIG-, a few millivolts' }),
+  key: { from: 'Gauges', to: 'ADC' },
+};
+
+function adcMake(opts) {
+  const tl = spiRead({
+    cmd: 0x10, cmdMeaning: 'read the latest conversion', data: [0x01, 0x2c, 0x4a],
+    dataMeanings: ['result, high byte', 'result, middle byte', 'result, low byte'], dataNames: ['Data MSB', 'Data MID', 'Data LSB'], device: 'ADC', mode: opts.mode,
+  });
+  for (const f of tl.fields) { f.label = f.kind === 'byte' ? f.tag : f.name; f.short = f.kind === 'byte' ? f.display : f.name; }
+  const raw = (tl.read[0] << 16) | (tl.read[1] << 8) | tl.read[2];
+  tl.result = opts.mode === 'unplugged' ? { bad: 'No answer', calc: '0xFF 0xFF 0xFF: MISO floated high' }
+    : opts.mode === 'wrong-mode' ? { bad: 'Wrong value', calc: 'every bit read one place early' }
+    : { big: `${raw} counts`, calc: `${tl.read.map((b) => hex(b)).join(' ')} → 24-bit result` };
+  return tl;
+}
+const M31_ADC = { ...SPI, make: adcMake, key: { from: 'nRF54', to: 'ADC' },
+  scenarios: [
+    { id: 'ok', label: 'Normal read', tag: 'OK', good: true, options: { mode: 'ok' } },
+    { id: 'unplugged', label: 'ADC not answering', tag: '0xFF', options: { mode: 'unplugged' } },
+    { id: 'wrong-mode', label: 'Wrong clock mode', tag: 'SHIFT', options: { mode: 'wrong-mode' } },
+  ] };
+const M31_IMU = { ...SPI, key: { from: 'nRF54', to: 'IMU' } };
+
+const M31_ANT = {
+  radio: true,
+  make(opts) { const ps = antPowerPackets(); if (opts.lost) ps[1].lost = true; return schedule(ps); },
+  scenarios: [
+    { id: 'ok', label: 'Bike computer in range', tag: '250 W', good: true, options: {} },
+    { id: 'lost', label: 'A message lost', tag: 'LOST', options: { lost: true } },
+  ],
+  result: (tl) => (tl.packets.some((p) => p.lost)
+    ? { big: '250 W', calc: 'the next message was lost; the bike computer keeps the last value until the next one' }
+    : { big: '262 W · 86 rpm', calc: 'ANT+ power page 0x10, shown on the bike computer' }),
+  key: { from: 'nRF54', to: 'Bike computer' },
+};
+
+const M31_BLE = {
+  radio: true,
+  make(opts) { const ps = blePowerPackets(); if (opts.lost) ps[0].lost = true; return schedule(ps); },
+  scenarios: [
+    { id: 'ok', label: 'Phone close by', tag: '250 W', good: true, options: {} },
+    { id: 'lost', label: 'Phone out of range', tag: 'LOST', options: { lost: true } },
+  ],
+  result: (tl) => (tl.packets[0].lost ? { bad: 'Lost', calc: 'out of range: the notification never reached the phone' } : { big: '250 W', calc: 'Cycling Power Measurement (0x2A63) on the phone' }),
+  key: { from: 'nRF54', to: 'Phone' },
+};
+
+const ST_POWER = uartLink({
+  lines: [
+    { key: 'tx', bytes: withXor([0xaa, 0x02, 0x10, 0x64]), start: 4, by: 'mcu', tag: 'TX', names: ['start of frame', 'length', 'command: set motor speed', 'value: 100', 'checksum (XOR)'] },
+    { key: 'rx', bytes: withXor([0xaa, 0x01, 0x90]), start: 4 + 6 * 11 * BIT, by: 'sensor', tag: 'RX', names: ['start of frame', 'length', 'acknowledge', 'checksum (XOR)'] },
+  ],
+  key: { from: 'STM32', to: 'Power board' },
+  check: () => ({ big: 'Frame OK', calc: 'command and acknowledge, checksums match (example frame)' }),
+});
+
+const ST_LINK = uartLink({
+  lines: [
+    { key: 'tx', bytes: withXor([0xaa, 0x03, 0x21, 0x02, 0x5a]), start: 4, by: 'mcu', tag: 'TX', names: ['start of frame', 'length', 'command: status', 'state: mowing', 'battery: 90 %', 'checksum (XOR)'] },
+    { key: 'rx', bytes: withXor([0xaa, 0x01, 0xa1]), start: 4 + 7 * 11 * BIT, by: 'sensor', tag: 'RX', names: ['start of frame', 'length', 'acknowledge', 'checksum (XOR)'] },
+  ],
+  key: { from: 'STM32', to: 'ESP32' },
+  check: () => ({ big: 'Status delivered', calc: 'status frame and acknowledge, checksums match (example frame)' }),
+});
+
+const ST_GPS = uartLink({
+  lines: [{ key: 'tx', text: '$GNRMC', start: 4, by: 'mcu', tag: 'TX' }],
+  key: { from: 'GPS', to: 'ESP32' },
+  check: () => ({ big: '"$GNRMC"', calc: 'the start of a position sentence (NMEA)' }),
+});
+
+const ST_MODEM = uartLink({
+  lines: [
+    { key: 'tx', text: 'AT+CSQ', start: 4, by: 'mcu', tag: 'TX' },
+    { key: 'rx', text: 'OK', start: 4 + 7 * 11 * BIT, by: 'sensor', tag: 'RX' },
+  ],
+  key: { from: 'ESP32', to: '2G modem' },
+  check: () => ({ big: 'AT+CSQ → OK', calc: 'the ESP32 asks the modem for its signal quality' }),
+});
+
+const ST_WIFI = {
+  ...WIFI,
+  make: (opts) => schedule(wifiPackets({ retry: !!opts.retry, sender: 'ESP32', app: { name: 'MQTT', bytes: mqttPublish('mower/status', 'mowing'), meaning: 'PUBLISH mower/status = "mowing"', port: 1883 } })),
+  result: (tl) => (tl.packets.some((p) => p.lost) ? { big: 'Delivered', calc: 'the retry got through and was acknowledged' } : { big: 'Status sent', calc: 'mower/status = "mowing"' }),
+  key: { from: 'ESP32', to: 'Router' },
+};
+
+const ST_NET = {
+  ...NET_ROUTER,
+  make: (opts) => schedule(mqttPackets({ refused: !!opts.refused, topic: 'mower/status', payload: 'mowing', client: 'mower', sender: 'The ESP32', what: 'the mower status' }), { fly: 26, gap: 8 }),
+  result: (tl) => (tl.packets.length === 2 ? { bad: 'Refused', calc: 'CONNACK return code 5: not authorized' } : { big: 'Published', calc: 'mower/status = "mowing", confirmed with PUBACK' }),
+};
+
+const WS_SONAR = {
+  pulse: true,
+  make: (opts) => ultrasonicPing({ blocked: !!opts.blocked }),
+  scenarios: [
+    { id: 'ok', label: 'Normal reading', tag: '80 %', good: true, options: {} },
+    { id: 'blocked', label: 'No echo', tag: 'TIMEOUT', options: { blocked: true } },
+  ],
+  signals: () => [
+    { level: (t) => t.trig, driver: () => 'from', active: () => '' },
+    { level: (t) => t.echo, driver: () => 'to', active: () => '' },
+  ],
+  rows: [{ name: 'TRIG', level: (t) => t.trig, who: () => 'mcu' }, { name: 'ECHO', level: (t) => t.echo, who: () => 'sensor' }],
+  result: (tl) => (tl.blocked ? { bad: 'No reading', calc: 'no echo before the timeout' } : { big: '80 % full', calc: `echo ${tl.echoUs} µs → ${Math.round(tl.echoUs / 58)} cm of a 100 cm bin left empty` }),
+  key: { from: 'ESP32', to: 'Sensor' },
+};
+
+const BIN_HTTP = (() => {
+  const body = '{"fill":80}';
+  const text = `POST /api/bins/7 HTTP/1.1\r\nHost: api.example.com\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n${body}`;
+  return { name: 'HTTP', bytes: str(text), meaning: 'POST the fill level of bin 7', port: 80 };
+})();
+
+const WS_WIFI = {
+  ...WIFI,
+  make: (opts) => schedule(wifiPackets({ retry: !!opts.retry, sender: 'ESP32', app: BIN_HTTP })),
+  result: (tl) => (tl.packets.some((p) => p.lost) ? { big: 'Delivered', calc: 'the retry got through' } : { big: 'Sent', calc: 'fill level 80 % for bin 7' }),
+  key: { from: 'ESP32', to: 'Router' },
+};
+
+const WS_NET = {
+  ...NET_PHONE,
+  make: (opts) => schedule(httpPackets({ token: !opts.noToken, body: '{"fill":80}', path: '/api/bins/7', sender: 'the bin', what: 'the fill level' }), { fly: 30 }),
+  result: (tl) => (tl.packets[1].name === '401' ? { bad: '401 Unauthorized', calc: 'no access token' } : { big: '201 Created', calc: 'the server stored the fill level' }),
+  key: { from: 'Router', to: 'Server' },
+};
+
 export const SPECS = {
+  'm31-analog': M31_ANALOG, 'm31-adc': M31_ADC, 'm31-imu': M31_IMU, 'm31-ant': M31_ANT, 'm31-ble': M31_BLE,
+  'st-power': ST_POWER, 'st-link': ST_LINK, 'st-gps': ST_GPS, 'st-modem': ST_MODEM, 'st-wifi': ST_WIFI, 'st-net': ST_NET,
+  'ws-sonar': WS_SONAR, 'ws-wifi': WS_WIFI, 'ws-net': WS_NET,
   i2c: I2C, spi: SPI, 'uart-gps': UART_GPS, 'uart-ab': UART_AB, ble: BLE, wifi: WIFI, lora: LORA,
   'net-router': NET_ROUTER, 'net-phone': NET_PHONE, 'net-lora': NET_LORA,
 };

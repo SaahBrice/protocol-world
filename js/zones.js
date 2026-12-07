@@ -2,7 +2,9 @@
 // contains another zone is a super zone. Membership is purely geometric, so moving a device
 // into a zone puts it in that zone. Zones and removed devices are saved in the browser.
 
-const STORE = 'protocol-world.zones';
+import { WORLD_ID, ZONE_PLAN } from './world.js';
+
+const STORE = `protocol-world.zones.${WORLD_ID}`;
 const PALETTE = ['#1971c2', '#0b8a5e', '#d9480f', '#6741d9', '#c2255c', '#0c8599', '#495057'];
 
 const inside = (p, r) => p[0] >= r.x && p[0] <= r.x + r.w && p[1] >= r.y && p[1] <= r.y + r.h;
@@ -107,17 +109,14 @@ export class Zones {
       return { x: Math.min(...xs) - pad, y: Math.min(...ys) - pad - top, w: Math.max(...xs) - Math.min(...xs) + pad * 2, h: Math.max(...ys) - Math.min(...ys) + pad * 2 + top };
     };
     const grow = (r, m, top = 0) => ({ x: r.x - m, y: r.y - m - top, w: r.w + m * 2, h: r.h + m * 2 + top });
-    const sensors = this.add(around(['temp', 'imu', 'gps'], 62, 14), 'Sensors');
-    const mcus = this.add(around(['mcuA', 'mcuB'], 66, 14), 'Microcontrollers');
-    const gws = this.add(around(['phone', 'router', 'lora'], 60, 14), 'Gateways');
-    const cloud = this.add(around(['cloud'], 96, 14), 'Cloud');
     const bounds = (zs) => {
       const x = Math.min(...zs.map((z) => z.x));
       const y = Math.min(...zs.map((z) => z.y));
       return { x, y, w: Math.max(...zs.map((z) => z.x + z.w)) - x, h: Math.max(...zs.map((z) => z.y + z.h)) - y };
     };
-    this.add(grow(bounds([sensors, mcus, gws]), 22, 18), 'Local');
-    this.add(grow(cloud, 22, 18), 'Online');
+    const made = {};
+    for (const g of ZONE_PLAN.groups) made[g.name] = this.add(around(g.ids, g.pad, 14), g.name);
+    for (const sup of ZONE_PLAN.supers) this.add(grow(bounds(sup.of.map((n) => made[n])), 22, 18), sup.name);
     this.save();
   }
 }

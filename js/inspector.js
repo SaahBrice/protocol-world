@@ -3,7 +3,7 @@
 
 import { LINKS, PROTOCOLS, DUPLEX, device } from './world.js';
 import { SPECS } from './protocols/index.js';
-import { ABOUT, SECTIONS } from './about.js';
+import { ABOUT, ABOUT_EXTRA, SECTIONS } from './about.js';
 
 const PX = 5;                       // waveform: pixels per tick
 const BAND = 6;                     // field band at the top
@@ -128,7 +128,10 @@ export class Inspector {
       if (this.about) body = this.aboutView(l.protocol);
       else if (l.live) {
         const radio = !!this.spec.radio;
-        const list = radio ? [['packet', 'Packets'], ['bytes', 'Bytes'], ['error', 'Errors']] : [['bits', 'Bits'], ['wave', 'Waveform'], ['packet', 'Packet'], ['error', 'Errors']];
+        const signal = !!(this.spec.analog || this.spec.pulse);
+        const list = radio ? [['packet', 'Packets'], ['bytes', 'Bytes'], ['error', 'Errors']]
+          : signal ? [['wave', 'Waveform'], ['error', 'Errors']]
+          : [['bits', 'Bits'], ['wave', 'Waveform'], ['packet', 'Packet'], ['error', 'Errors']];
         if (!list.some(([id]) => id === this.tab)) this.tab = list[0][0];
         tabs = `<nav class="w-tabs" role="tablist">${list
           .map(([id, name]) => `<button role="tab" data-tab="${id}" aria-selected="${this.tab === id}">${icon(id)}<span>${name}</span></button>`).join('')}</nav>`;
@@ -189,7 +192,7 @@ export class Inspector {
 
   /** What the protocol is, how to read it, how to diagnose it, when to use it. */
   aboutView(protocol) {
-    const a = ABOUT[protocol];
+    const a = ABOUT[protocol] ?? ABOUT_EXTRA[protocol];
     return `<div class="about">${SECTIONS.map(([k, name]) => `
       <section class="ab">
         <span class="ab-k"><svg viewBox="0 0 16 16" aria-hidden="true">${ABOUT_ICONS[k]}</svg>${name}</span>
@@ -202,7 +205,7 @@ export class Inspector {
       <span class="duplex" title="${esc(DUPLEX[l.duplex])}">${ARROW[l.duplex]}</span><span>${esc(DUPLEX[l.duplex])}</span>
     </div>
     ${l.wires.some((w) => w.name) ? `<div class="wires">${l.wires.map((w) => `<span>${esc(w.name)} ${w.dir === 'both' ? '↔' : w.dir === 'fwd' ? '→' : '←'}</span>`).join('')}</div>` : ''}
-    <p class="soon">Animation coming soon</p>`;
+    `;
   }
 
   key(extra = '') {
@@ -246,7 +249,7 @@ export class Inspector {
     let traces = '';
     rows.forEach((r, ri) => {
       const top = first + ri * pitch;
-      const y = (level, who) => (who === null ? top + HIGH / 2 : top + (level ? 0 : HIGH));
+      const y = (level, who) => (who === null ? top + HIGH / 2 : top + (1 - level) * HIGH);
       let run = null;
       tl.ticks.forEach((t, i) => {
         const who = r.who(t);
@@ -271,7 +274,7 @@ export class Inspector {
     const h = first + rows.length * pitch - (perLine ? 18 : 8);
     return `<div class="scope" data-scope><svg width="${w + 52}" height="${h}" viewBox="-44 0 ${w + 52} ${h}">
         ${band}${traces}<line class="playhead" data-playhead x1="0" x2="0" y1="0" y2="${h}"/></svg></div>
-      ${this.key(rows.some((r) => r.who(tl.ticks[0]) === 'clock') ? ' <span class="k clock"></span>Clock' : '')}<p class="step" data-step></p>`;
+      ${this.key(rows.some((r) => r.who(tl.ticks[0]) === 'clock') ? ' <span class="k clock"></span>Clock' : '')}<p class="step" data-step></p>${this.spec.analog || this.spec.pulse ? '<div class="reading" data-result></div>' : ''}`;
   }
 
   // ------------------------------------------------------------------ radio views

@@ -47,6 +47,45 @@ export const ABOUT = {
   },
 };
 
+export const ABOUT_EXTRA = {
+  analog: {
+    what: `Not every link carries bits. A strain-gauge bridge gives a continuous voltage of a few millivolts that follows the force on the part it is glued to. Four gauges are wired as a Wheatstone bridge so that the useful signal adds up and temperature effects cancel out.`,
+    read: `Look at the difference between SIG+ and SIG-, not at each line alone. At rest both sit at the same mid voltage; when the rider pushes, one goes up and the other goes down, and the gap between them is proportional to the torque.`,
+    diagnose: `A flat output while pedalling means a broken gauge or wire. An output that drifts with no load is usually temperature or a poor bond between gauge and metal. Noise on the signal calls for shorter wires, shielding, or filtering before the ADC.`,
+    use: `Measuring force, torque or weight: power meters, load cells, scales and structural monitoring.`,
+  },
+  power: {
+    what: `A supply link: it carries energy, not information. The battery or solar panel feeds the electronics through a positive rail and a ground return.`,
+    read: `Measure the voltage between the rail and ground, and the current drawn. On a low-power device most of the time is spent sleeping, so the average current is what decides battery life.`,
+    diagnose: `Resets or brown-outs point to a sagging supply when the radio transmits. A battery draining too fast usually means the firmware is not sleeping as much as it should.`,
+    use: `Every device needs one; on battery or solar products, it shapes every firmware decision.`,
+  },
+  antplus: {
+    what: `ANT+ is a low-power 2.4 GHz radio protocol made for sports sensors. Devices broadcast small fixed-size messages of eight data bytes, and standard "device profiles" define what each byte means, so a power meter from one brand works with a bike computer from another.`,
+    read: `Each message carries one data page. For bicycle power, page 0x10 holds an event counter, the cadence, the accumulated power and the instantaneous power in watts. Messages repeat several times a second, so a lost one simply waits for the next.`,
+    diagnose: `If the bike computer shows nothing, check that it searches for the right device type and that the sensor is awake. Dropped values usually mean range or interference. A value that never changes means the event count is not increasing.`,
+    use: `Sports and fitness sensors: power meters, heart-rate straps, speed and cadence sensors talking to bike computers and watches.`,
+  },
+  gsm: {
+    what: `2G is the original digital cellular network. With a SIM card, a modem can send small amounts of data (GPRS) or SMS from almost anywhere with mobile coverage, far from any Wi-Fi.`,
+    read: `The microcontroller drives the modem with text AT commands over UART: register on the network, check signal quality with AT+CSQ, open a data connection, send the data. Every command gets an OK or ERROR back.`,
+    diagnose: `No network registration means no coverage, a SIM problem or no data plan. A weak AT+CSQ value explains dropped connections. Many countries are switching 2G off, so check coverage first.`,
+    use: `Tracking and remote monitoring when there is no Wi-Fi: vehicles, robots, meters in the field.`,
+  },
+  storage: {
+    what: `The device keeps logs locally so that what happened in the field can be read back later.`,
+    read: `Logs are usually timestamped lines or compact records: state changes, errors, sensor values, decisions taken by the firmware.`,
+    diagnose: `Logs are how field problems get solved: they show what the device saw and did just before something went wrong. Watch for a full storage or logging that slows the main task.`,
+    use: `Any product that runs unattended and must be debugged after the fact.`,
+  },
+  pulse: {
+    what: `Two plain digital lines instead of a bus: the microcontroller sends a short trigger pulse, and the sensor answers with a pulse whose length carries the measurement.`,
+    read: `For an ultrasonic sensor, TRIG goes high for 10 µs, then ECHO stays high for as long as the sound took to reach the target and come back. Divide that time in microseconds by 58 to get centimetres.`,
+    diagnose: `An ECHO that never ends means no echo came back: nothing in range, a covered sensor, or a soft surface absorbing the sound. Readings that jump around come from angled or uneven surfaces.`,
+    use: `Simple distance and level sensing: bin fill levels, parking sensors, tank levels, obstacle detection.`,
+  },
+};
+
 export const SECTIONS = [
   ['what', 'What'],
   ['read', 'Read'],

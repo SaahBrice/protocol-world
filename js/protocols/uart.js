@@ -25,7 +25,9 @@ export function frame(code) {
  * 'sensor' = the `to` side, drawn in the link's colour).
  */
 export function transfer(lines) {
-  const ends = lines.map((l) => l.start + l.text.length * 11 * TICKS_PER_BIT);
+  // a line carries text, or raw bytes (custom binary frames)
+  const items = (l) => (l.bytes ? l.bytes.map((code) => ({ code, ch: null })) : [...l.text].map((ch) => ({ code: ch.charCodeAt(0), ch })));
+  const ends = lines.map((l) => l.start + items(l).length * 11 * TICKS_PER_BIT);
   const total = Math.max(...ends) + 8;
   const ticks = Array.from({ length: total }, () => ({ tx: 1, rx: 1, txOn: false, rxOn: false }));
   const steps = [];
@@ -33,14 +35,16 @@ export function transfer(lines) {
 
   lines.forEach((l, li) => {
     let t = l.start;
-    for (const ch of l.text) {
-      const code = ch.charCodeAt(0);
+    items(l).forEach(({ code, ch: c }, idx) => {
+      const ch = c ?? hex(code);
+      const what = l.names?.[idx];
+      const q = c ? `'${ch}'` : ch;
       const bits = frame(code);
       const f = {
-        name: `'${ch}'`, kind: 'byte', row: true, tag: l.tag, by: l.by, line: li, value: code, bits,
+        name: c ? `'${ch}'` : ch, kind: 'byte', row: true, tag: l.tag, by: l.by, line: li, value: code, bits,
         bitKinds: ['startbit', 'data', 'data', 'data', 'data', 'data', 'data', 'data', 'data', 'stopbit'],
-        display: `'${ch}' ${hex(code)}`, label: l.tag, short: ch,
-        meaning: `the character '${ch}' (${hex(code)}), least significant bit first`, t0: t,
+        display: c ? `'${ch}' ${hex(code)}` : hex(code), label: l.tag, short: c ? ch : hex(code).slice(2),
+        meaning: what ?? (c ? `the character '${ch}' (${hex(code)}), least significant bit first` : `byte ${hex(code)}`), t0: t,
       };
       fields.push(f);
       bits.forEach((b, i) => {
@@ -50,18 +54,18 @@ export function transfer(lines) {
           ticks[t][`${l.key}On`] = true;
         }
         const name = l.by === 'mcu' ? 'sender' : 'other side';
-        const short = i === 0 ? `'${ch}' · start bit` : i === 9 ? `'${ch}' · stop bit` : `'${ch}' · bit ${i - 1} = ${b}`;
+        const short = i === 0 ? `${q} · start bit` : i === 9 ? `${q} · stop bit` : `${q} · bit ${i - 1} = ${b}`;
         const text = i === 0
-          ? `Start bit: the line drops low. The receiver starts its stopwatch here for the character '${ch}'.`
+          ? `Start bit: the line drops low. The receiver starts its stopwatch here for ${q}.`
           : i === 9
-            ? `Stop bit: the line goes back high. '${ch}' (${hex(code)}) is complete.`
+            ? `Stop bit: the line goes back high. ${q}${c ? ` (${hex(code)})` : ''} is complete.`
             : `Data bit ${i - 1} = ${b}. UART sends the least significant bit first, so ${hex(code)} goes out backwards.`;
         steps.push({ t0, t1: t, kind: 'bit', field: fields.length - 1, by: l.by, value: b, short, text, who: name });
       });
       // one idle bit between characters
       for (let k = 0; k < TICKS_PER_BIT; k++, t++) ticks[t][`${l.key}On`] = true;
       f.t1 = t - TICKS_PER_BIT;
-    }
+    });
   });
   steps.sort((a, b) => a.t0 - b.t0);
   return { ticks, steps, fields, duration: total };

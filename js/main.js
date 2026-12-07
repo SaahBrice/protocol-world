@@ -5,11 +5,11 @@ import { Scene } from './scene.js';
 import { Sim } from './sim.js';
 import { Inspector } from './inspector.js';
 import { SPECS } from './protocols/index.js';
-import { DEVICES, HOME } from './world.js';
+import { DEVICES, HOME, LINKS, WORLD_ID } from './world.js';
 import { Zones } from './zones.js';
 
 const $ = (s) => document.querySelector(s);
-const STORE = 'protocol-world.layout';
+const STORE = `protocol-world.layout.${WORLD_ID}`;
 
 // where the devices were left last time
 try {
@@ -19,7 +19,8 @@ try {
 const saveLayout = () => localStorage.setItem(STORE, JSON.stringify(Object.fromEntries(DEVICES.map((d) => [d.id, d.at]))));
 
 // one playback per live link; they all play together
-const sims = new Map(Object.entries(SPECS).map(([id, spec]) => {
+const liveHere = new Set(LINKS.filter((l) => l.live).map((l) => l.id));
+const sims = new Map(Object.entries(SPECS).filter(([id]) => liveHere.has(id)).map(([id, spec]) => {
   const sim = new Sim(spec.make);
   sim.scenario = 'ok';
   sim.options = { ...spec.scenarios[0].options };
@@ -29,7 +30,7 @@ const sims = new Map(Object.entries(SPECS).map(([id, spec]) => {
 const all = () => [...sims.values()];
 const anyPlaying = () => all().some((s) => s.playing);
 /** The link that Step and Restart act on: the one being inspected, else I2C. */
-const focus = () => sims.get(scene.selected?.type === 'link' && sims.has(scene.selected.id) ? scene.selected.id : 'i2c');
+const focus = () => sims.get(scene.selected?.type === 'link' && sims.has(scene.selected.id) ? scene.selected.id : [...sims.keys()][0]);
 
 const pick = (sel) => {
   scene.select(sel);

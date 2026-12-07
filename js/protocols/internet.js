@@ -37,18 +37,17 @@ export function mqttConnect(clientId = 'mcu-b') {
   return [0x10, body.length, ...body];
 }
 
-export function mqttPackets({ refused = false } = {}) {
+export function mqttPackets({ refused = false, topic = 'home/temp', payload = '25.4', client = 'mcu-b', sender = 'MCU B', what = 'the temperature' } = {}) {
   const up = { src: ROUTER, dst: BROKER, sport: 51022, dport: 1883 };
   const down = { src: BROKER, dst: ROUTER, sport: 1883, dport: 51022 };
-  const connect = mqttConnect();
+  const connect = mqttConnect(client);
   const publish = (() => {
-    const topic = 'home/temp';
-    const body = [...be16(topic.length), ...str(topic), ...be16(1), ...str('25.4')];
+    const body = [...be16(topic.length), ...str(topic), ...be16(1), ...str(payload)];
     return [0x32, body.length, ...body]; // PUBLISH, QoS 1
   })();
   const list = [
-    packet('CONNECT', 'from', 'MCU B logs in to the broker, through the router', { ...up, seq: 1, ack: 1 }, [
-      f('MQTT CONNECT', connect, `client "mcu-b", user + password, keep alive 60 s`, 'data'),
+    packet('CONNECT', 'from', `${sender} logs in to the broker, through the router`, { ...up, seq: 1, ack: 1 }, [
+      f('MQTT CONNECT', connect, `client "${client}", user + password, keep alive 60 s`, 'data'),
     ]),
     packet('CONNACK', 'to', refused ? 'the broker refuses: not authorized' : 'the broker accepts the login', { ...down, seq: 1, ack: 1 + connect.length }, [
       f('MQTT CONNACK', [0x20, 0x02, 0x00, refused ? 0x05 : 0x00], refused ? 'return code 5: not authorized' : 'return code 0: accepted', 'data'),
@@ -56,8 +55,8 @@ export function mqttPackets({ refused = false } = {}) {
   ];
   if (refused) return list;
   return [...list,
-    packet('PUBLISH', 'from', 'the temperature goes out on topic home/temp', { ...up, seq: 1 + connect.length, ack: 5 }, [
-      f('MQTT PUBLISH', publish, 'topic home/temp, QoS 1, message id 1, payload "25.4"', 'data'),
+    packet('PUBLISH', 'from', `${what} goes out on topic ${topic}`, { ...up, seq: 1 + connect.length, ack: 5 }, [
+      f('MQTT PUBLISH', publish, `topic ${topic}, QoS 1, message id 1, payload "${payload}"`, 'data'),
     ]),
     packet('PUBACK', 'to', 'the broker confirms message 1', { ...down, seq: 5, ack: 1 + connect.length + publish.length }, [
       f('MQTT PUBACK', [0x40, 0x02, 0x00, 0x01], 'message id 1 received', 'data'),
@@ -69,15 +68,14 @@ export function mqttPackets({ refused = false } = {}) {
 const PHONE = [100, 64, 12, 9];
 const API = [203, 0, 113, 20];
 
-export function httpPackets({ token = true } = {}) {
-  const body = '{"temp":25.4}';
+export function httpPackets({ token = true, body = '{"temp":25.4}', path = '/api/readings', sender = 'the phone', what = 'the reading' } = {}) {
   const headers = `Host: api.example.com\r\nContent-Type: application/json\r\n${token ? 'Authorization: Bearer 3f9c...\r\n' : ''}Content-Length: ${body.length}\r\n\r\n`;
   const status = token ? 'HTTP/1.1 201 Created\r\n' : 'HTTP/1.1 401 Unauthorized\r\n';
   return [
-    packet('POST', 'from', 'the phone sends the reading to the web API', { src: PHONE, dst: API, sport: 49733, dport: 80, seq: 1, ack: 1 }, [
-      f('Request line', str('POST /api/readings HTTP/1.1\r\n'), 'method, path, version', 'data'),
+    packet('POST', 'from', `${sender} sends ${what} to the web API`, { src: PHONE, dst: API, sport: 49733, dport: 80, seq: 1, ack: 1 }, [
+      f('Request line', str(`POST ${path} HTTP/1.1\r\n`), 'method, path, version', 'data'),
       f('Headers', str(headers), token ? 'host, JSON body, access token, body length' : 'host, JSON body, body length (no token!)'),
-      f('Body', str(body), 'the reading as JSON', 'data'),
+      f('Body', str(body), `${what} as JSON`, 'data'),
     ]),
     packet(token ? '201' : '401', 'to', token ? 'the server saved it: 201 Created' : 'the server refuses: 401 Unauthorized', { src: API, dst: PHONE, sport: 80, dport: 49733, seq: 1, ack: 200 }, [
       f('Status line', str(status), token ? 'success: a new reading was created' : 'no valid access token', 'data'),

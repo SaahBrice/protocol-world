@@ -2,7 +2,9 @@
 // Positions are on a layout grid (col → right, row → down); iso.js turns them into the
 // isometric picture.
 
-export const PROTOCOLS = {
+import { SYSTEMS, EXTRA_PROTOCOLS } from './systems.js';
+
+const BASE_PROTOCOLS = {
   i2c: { name: 'I2C', color: '#0B8A5E', kind: 'wired', about: 'Two wires (SCL clock, SDA data), many devices, each with an address.' },
   spi: { name: 'SPI', color: '#6741D9', kind: 'wired', about: 'Four wires, one chip-select per device, fast and full-duplex.' },
   uart: { name: 'UART', color: '#D9480F', kind: 'wired', about: 'Two wires (TX, RX), no clock: both sides agree on the speed.' },
@@ -13,7 +15,7 @@ export const PROTOCOLS = {
 };
 
 // size: [width (x), depth (y), height (z)] in world units
-export const DEVICES = [
+const IOT_DEVICES = [
   { id: 'temp', icon: 'temp', name: 'Temperature sensor', tag: 'TEMP', kind: 'sensor', at: [-2.4, -4.6], size: [1.3, 1.3, 0.35],
     role: 'I2C target at address 0x48. It measures the air and keeps the result in register 0x00.' },
   { id: 'imu', icon: 'imu', name: 'Motion sensor (IMU)', tag: 'IMU', kind: 'sensor', at: [-2.6, 0.2], size: [1.3, 1.3, 0.35],
@@ -39,7 +41,7 @@ export const DEVICES = [
 // wires: each physical wire (or radio channel) with the way it carries signal:
 //   'fwd' from → to, 'back' to → from, 'both' either way (one at a time).
 const w = (name, dir) => ({ name, dir });
-export const LINKS = [
+const IOT_LINKS = [
   { id: 'i2c', from: 'mcuA', to: 'temp', protocol: 'i2c', duplex: 'half', live: true,
     wires: [w('SCL', 'fwd'), w('SDA', 'both')] },
   { id: 'spi', from: 'mcuA', to: 'imu', protocol: 'spi', duplex: 'full', live: true,
@@ -59,6 +61,25 @@ export const DUPLEX = {
   half: 'Both ways, one at a time (half-duplex)',
   full: 'Both ways at once (full-duplex)',
 };
+
+// Which system to show: ?world=m31 | stiga | waste, otherwise the sensor-to-cloud overview.
+const IOT_ZONES = {
+  groups: [
+    { name: 'Sensors', ids: ['temp', 'imu', 'gps'], pad: 62 },
+    { name: 'Microcontrollers', ids: ['mcuA', 'mcuB'], pad: 66 },
+    { name: 'Gateways', ids: ['phone', 'router', 'lora'], pad: 60 },
+    { name: 'Cloud', ids: ['cloud'], pad: 96 },
+  ],
+  supers: [{ name: 'Local', of: ['Sensors', 'Microcontrollers', 'Gateways'] }, { name: 'Online', of: ['Cloud'] }],
+};
+const asked = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('world') : null;
+export const WORLD_ID = asked && SYSTEMS[asked] ? asked : 'iot';
+const SYSTEM = SYSTEMS[WORLD_ID];
+
+export const PROTOCOLS = { ...BASE_PROTOCOLS, ...EXTRA_PROTOCOLS };
+export const DEVICES = SYSTEM ? SYSTEM.devices : IOT_DEVICES;
+export const LINKS = SYSTEM ? SYSTEM.links : IOT_LINKS;
+export const ZONE_PLAN = SYSTEM ? SYSTEM.zones : IOT_ZONES;
 
 export const HOME = Object.fromEntries(DEVICES.map((d) => [d.id, [...d.at]]));
 

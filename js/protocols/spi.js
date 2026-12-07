@@ -17,6 +17,19 @@ export const TICKS_PER_BIT = 4;
  * one half-clock late, so the MCU samples every bit one position too early).
  */
 export function accelRead({ register = 0x3f, data = [0x40, 0x00], mode = 'ok' } = {}) {
+  const tl = spiRead({
+    cmd: 0x80 | register, cmdMeaning: `read register ${hex(register)} (bit 7 = read)`,
+    data, dataMeanings: ['acceleration Z, high byte', 'acceleration Z, low byte'], dataNames: ['Data MSB', 'Data LSB'], device: 'IMU', mode,
+  });
+  tl.result = accelResult(tl.read, mode);
+  return tl;
+}
+
+/**
+ * A generic SPI read: one command byte on MOSI, then `data.length` bytes answered on MISO while
+ * the MCU clocks out dummy 0x00. `device` names the chip in the explanations.
+ */
+export function spiRead({ cmd, cmdMeaning, data, dataMeanings, device = 'device', mode = 'ok', dataNames }) {
   const ticks = [];
   const steps = [];
   const fields = [];
@@ -27,11 +40,11 @@ export function accelRead({ register = 0x3f, data = [0x40, 0x00], mode = 'ok' } 
   for (let i = 0; i < 4; i++) put(); // idle: CS high, clock low
 
   // CS falls: the IMU is selected
-  const csLow = { name: 'CS↓', kind: 'start', by: 'mcu', t0: now(), bits: [], meaning: 'chip select: talk to the IMU', display: '' };
+  const csLow = { name: 'CS↓', kind: 'start', by: 'mcu', t0: now(), bits: [], meaning: `chip select: talk to the ${device}`, display: '' };
   fields.push(csLow);
   s.cs = 0; s.busy = true; put(); put();
   csLow.t1 = now();
-  steps.push({ t0: csLow.t0, t1: now(), kind: 'start', field: 0, by: 'mcu', short: 'CS low', text: 'CS goes low: the MCU selects the IMU. Only this device listens now.' });
+  steps.push({ t0: csLow.t0, t1: now(), kind: 'start', field: 0, by: 'mcu', short: 'CS low', text: `CS goes low: the MCU selects the ${device}. Only this device listens now.` });
 
   const byte = (name, tag, mosiByte, misoByte, by, meaning) => {
     const f = { name, kind: 'byte', row: true, tag, by, t0: now(), bits: [], mosiBits: [], misoBits: [], value: by === 'mcu' ? mosiByte : misoByte, meaning };
@@ -56,7 +69,7 @@ export function accelRead({ register = 0x3f, data = [0x40, 0x00], mode = 'ok' } 
       f.misoBits.push(mi);
       const both = misoByte === null
         ? `MOSI bit ${i} = ${mo}. MISO is not driven yet.`
-        : `MISO bit ${i} = ${mi} from the IMU, while the MCU sends a dummy ${mo} on MOSI.`;
+        : `MISO bit ${i} = ${mi} from the ${device}, while the MCU sends a dummy ${mo} on MOSI.`;
       steps.push({ t0, t1: now(), kind: 'bit', field: fields.length - 1, by, value: by === 'mcu' ? mo : mi,
         short: by === 'mcu' ? `${tag} · MOSI bit ${i} = ${mo}` : `${tag} · MISO bit ${i} = ${mi}`,
         text: `${both} Both sides sample on the rising edge of SCK.` });
@@ -64,22 +77,21 @@ export function accelRead({ register = 0x3f, data = [0x40, 0x00], mode = 'ok' } 
     f.t1 = now();
   };
 
-  byte('Command', 'CMD', 0x80 | register, null, 'mcu', `read register ${hex(register)} (bit 7 = read)`);
-  byte('Data MSB', 'DATA', 0x00, mode === 'unplugged' ? 0xff : data[0], 'sensor', 'acceleration Z, high byte');
-  byte('Data LSB', 'DATA', 0x00, mode === 'unplugged' ? 0xff : data[1], 'sensor', 'acceleration Z, low byte');
+  byte('Command', 'CMD', cmd, null, 'mcu', cmdMeaning);
+  data.forEach((d, k) => byte(dataNames?.[k] ?? `Data ${k + 1}`, 'DATA', 0x00, mode === 'unplugged' ? 0xff : d, 'sensor', dataMeanings[k] ?? `byte ${k + 1}`));
 
   s.sck = 0; s.mosiOn = false; s.misoOn = false; put();
-  const csHigh = { name: 'CS↑', kind: 'stop', by: 'mcu', t0: now(), bits: [], meaning: 'release the IMU', display: '' };
+  const csHigh = { name: 'CS↑', kind: 'stop', by: 'mcu', t0: now(), bits: [], meaning: `release the ${device}`, display: '' };
   fields.push(csHigh);
   s.cs = 1; put(); put();
   s.busy = false;
   csHigh.t1 = now();
-  steps.push({ t0: csHigh.t0, t1: now(), kind: 'stop', field: fields.length - 1, by: 'mcu', short: 'CS high', text: 'CS goes high: the transfer is over and the IMU lets go of MISO.' });
+  steps.push({ t0: csHigh.t0, t1: now(), kind: 'stop', field: fields.length - 1, by: 'mcu', short: 'CS high', text: `CS goes high: the transfer is over and the ${device} lets go of MISO.` });
   for (let i = 0; i < 4; i++) put();
 
   // what the MCU actually reads (it samples MISO at each rising edge)
   const got = decodeMiso(ticks).slice(1);
-  return { ticks, steps, fields, duration: ticks.length, read: got, result: accelResult(got, mode) };
+  return { ticks, steps, fields, duration: ticks.length, read: got };
 }
 
 /** Bytes the MCU sees on MISO (sampled on SCK rising edges while CS is low). */
