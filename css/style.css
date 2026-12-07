@@ -92,6 +92,22 @@ main { position: relative; height: 100%; }
 .w-route { margin-left: 6px; font-weight: 500; color: var(--ink-2); }
 .w-close { width: 30px; height: 30px; border: 0; border-radius: 8px; background: none; cursor: pointer; font-size: 20px; line-height: 1; color: var(--muted); }
 .w-close:hover { background: var(--soft); color: var(--ink); }
+.w-help {
+  width: 24px; height: 24px; flex: none; border-radius: 50%; border: 1.5px solid var(--line);
+  background: var(--paper); color: var(--ink-2); font: 700 12px var(--ui); cursor: pointer; display: grid; place-items: center;
+}
+.w-help:hover { border-color: var(--c); color: var(--c); }
+.w-help[aria-pressed='true'] { background: var(--c); border-color: var(--c); color: #fff; }
+
+/* about: four short parts */
+.about { display: grid; gap: 12px; }
+.ab { display: grid; grid-template-columns: 86px 1fr; gap: 10px; align-items: start; }
+.ab-k { display: flex; align-items: center; gap: 6px; padding-top: 1px; font: 600 11px var(--ui); letter-spacing: 0.06em; text-transform: uppercase; color: var(--c); }
+.ab-k svg { width: 14px; height: 14px; flex: none; }
+.ab ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 3px; }
+.ab li { position: relative; padding-left: 12px; font-size: 13px; line-height: 1.4; color: var(--ink); }
+.ab li::before { content: ''; position: absolute; left: 0; top: 0.6em; width: 5px; height: 5px; border-radius: 50%; background: var(--c); opacity: 0.6; }
+.ab + .ab { padding-top: 12px; border-top: 1px solid var(--line); }
 
 .w-tabs { display: flex; padding: 0 8px; border-bottom: 1px solid var(--line); }
 .w-tabs button {

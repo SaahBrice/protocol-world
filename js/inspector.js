@@ -3,6 +3,7 @@
 
 import { LINKS, PROTOCOLS, DUPLEX, device } from './world.js';
 import { SPECS } from './protocols/index.js';
+import { ABOUT, SECTIONS } from './about.js';
 
 const PX = 5;                       // waveform: pixels per tick
 const BAND = 6;                     // field band at the top
@@ -18,6 +19,12 @@ const ICONS = {
   wave: '<path d="M1 11h3V5h4v6h3V5h4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
   packet: '<path d="M1.5 4.5h4v7h-4zM6 4.5h5v7H6zM11.5 4.5h3v7h-3z" fill="none" stroke="currentColor" stroke-width="1.4"/>',
   error: '<path d="M8 2l6.5 11.5h-13z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 6.5v3.2M8 11.3v.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+};
+const ABOUT_ICONS = {
+  what: '<circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 7.2v4M8 4.8v.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+  read: '<path d="M1 11h3V5h4v6h3V5h4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
+  diagnose: '<circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.2 10.2L14 14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+  use: '<path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
 };
 const icon = (name) => `<svg viewBox="0 0 16 16" aria-hidden="true">${ICONS[name]}</svg>`;
 
@@ -76,6 +83,7 @@ export class Inspector {
     this.sel = sel;
     this.lastStep = -2;
     if (!sel) { this.win.hidden = true; return; }
+    if (sel.type !== 'link' || sel.id !== this.aboutFor) this.about = false;
     const link = sel.type === 'link' ? LINKS.find((l) => l.id === sel.id) : null;
     if (link && !link.live) this.tab = null;
     else if (link && !this.tab) this.tab = 'bits';
@@ -95,6 +103,7 @@ export class Inspector {
     let title;
     let body;
     let tabs = '';
+    let help = '';
     if (sel.type === 'device') {
       const d = device(sel.id);
       title = esc(d.name);
@@ -104,15 +113,24 @@ export class Inspector {
       const p = PROTOCOLS[l.protocol];
       color = p.color;
       title = `${esc(p.name)} <span class="w-route">${esc(device(l.from).tag)} ${ARROW[l.duplex]} ${esc(device(l.to).tag)}</span>`;
-      if (l.live) {
+      help = `<button class="w-help" aria-pressed="${!!this.about}" title="What is ${esc(p.name)}?" aria-label="About ${esc(p.name)}">?</button>`;
+      if (this.about) body = this.aboutView(l.protocol);
+      else if (l.live) {
         tabs = `<nav class="w-tabs" role="tablist">${[['bits', 'Bits'], ['wave', 'Waveform'], ['packet', 'Packet'], ['error', 'Errors']]
           .map(([id, name]) => `<button role="tab" data-tab="${id}" aria-selected="${this.tab === id}">${icon(id)}<span>${name}</span></button>`).join('')}</nav>`;
         body = this.tab === 'wave' ? this.waveView(p) : this.tab === 'packet' ? this.packetView() : this.tab === 'error' ? this.errorView() : this.bitsView();
       } else body = this.futureView(l, p);
+      if (this.about) tabs = '';
     }
     this.win.style.setProperty('--c', color);
-    this.win.innerHTML = `<div class="w-bar"><span class="w-dot"></span><h2>${title}</h2><button class="w-close" aria-label="Close">×</button></div>${tabs}<div class="w-body">${body}</div>`;
+    this.win.innerHTML = `<div class="w-bar"><span class="w-dot"></span><h2>${title}</h2>${help}<button class="w-close" aria-label="Close">×</button></div>${tabs}<div class="w-body">${body}</div>`;
     this.win.querySelector('.w-close').addEventListener('click', () => this.onClose());
+    this.win.querySelector('.w-help')?.addEventListener('click', () => {
+      this.about = !this.about;
+      this.aboutFor = this.sel.id;
+      this.lastStep = -2;
+      this.render();
+    });
     for (const b of this.win.querySelectorAll('[data-tab]')) b.addEventListener('click', () => { this.tab = b.dataset.tab; this.lastStep = -2; this.render(); });
     for (const b of this.win.querySelectorAll('[data-pick]')) b.addEventListener('click', () => { const [type, id] = b.dataset.pick.split(':'); this.onPick({ type, id }); });
     for (const b of this.win.querySelectorAll('[data-scenario]')) b.addEventListener('click', () => this.onScenario(this.live.id, b.dataset.scenario));
@@ -131,6 +149,16 @@ export class Inspector {
         <span class="proto">${esc(p.name)}</span><span class="arrow">${arrow}</span><span class="peer">${esc(other.tag)}</span>${l.live ? '<span class="live-dot" title="Live"></span>' : ''}</button>`;
     }).join('');
     return `<p class="role">${esc(d.role)}</p><div class="conns">${rows}</div>`;
+  }
+
+  /** What the protocol is, how to read it, how to diagnose it, when to use it. */
+  aboutView(protocol) {
+    const a = ABOUT[protocol];
+    return `<div class="about">${SECTIONS.map(([k, name]) => `
+      <section class="ab">
+        <span class="ab-k"><svg viewBox="0 0 16 16" aria-hidden="true">${ABOUT_ICONS[k]}</svg>${name}</span>
+        <ul>${a[k].map((line) => `<li>${esc(line)}</li>`).join('')}</ul>
+      </section>`).join('')}</div>`;
   }
 
   futureView(l, p) {
