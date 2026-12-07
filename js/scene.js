@@ -419,9 +419,38 @@ export class Scene {
       if (this.drag || e.target.closest('.device, .link, .label, .link-tag')) return;
       try { this.svg.setPointerCapture(e.pointerId); } catch { /* synthetic */ }
       const zone = e.target.closest('[data-zone]')?.dataset.zone ?? null;
-      this.pan = { start: [e.clientX, e.clientY], view: { ...this.view }, scale: 1 / this.svg.getScreenCTM().a, moved: false, zone };
+      if (zone) {
+        // grabbing a zone's border or name: it moves with everything inside it
+        const z = this.zones.get(zone);
+        const inner = [z, ...this.zones.innerZones(z)];
+        const devs = this.zones.devicesIn(z, this.devicePoints()).map((id) => DEVICES.find((d) => d.id === id));
+        this.zoneDrag = {
+          id: zone, start: this.svgPoint(e), moved: false, client: [e.clientX, e.clientY],
+          rects: inner.map((o) => ({ id: o.id, x: o.x, y: o.y })),
+          devs: devs.map((d) => ({ d, at: [...d.at] })),
+        };
+        return;
+      }
+      this.pan = { start: [e.clientX, e.clientY], view: { ...this.view }, scale: 1 / this.svg.getScreenCTM().a, moved: false };
     });
     this.svg.addEventListener('pointermove', (e) => {
+      const zd = this.zoneDrag;
+      if (zd) {
+        if (!zd.moved && Math.hypot(e.clientX - zd.client[0], e.clientY - zd.client[1]) < 4) return;
+        zd.moved = true;
+        this.svg.classList.add('dragging');
+        const p = this.svgPoint(e);
+        const dx = p[0] - zd.start[0];
+        const dy = p[1] - zd.start[1];
+        this.zones.moveTo(zd.rects, dx, dy);
+        // screen → layout grid: one column is COS30·UNIT pixels across, one row is UNIT pixels down
+        for (const { d, at } of zd.devs) d.at = [at[0] + dx / (COS30 * UNIT), at[1] + dy / UNIT];
+        if (!pending) {
+          pending = true;
+          requestAnimationFrame(() => { pending = false; this.build(false); this.onMoved?.(false); });
+        }
+        return;
+      }
       if (this.drawing) {
         const [x0, y0] = this.drawing.p0;
         const [x1, y1] = this.svgPoint(e);
@@ -453,6 +482,13 @@ export class Scene {
       }
     });
     const end = (e) => {
+      if (this.zoneDrag) {
+        const { id, moved } = this.zoneDrag;
+        this.zoneDrag = null;
+        this.svg.classList.remove('dragging');
+        if (moved) { this.zones.save(); this.onMoved?.(true); } else this.onPick({ type: 'zone', id });
+        return;
+      }
       if (this.drawing) {
         const r = this.drawing.last;
         this.drawing.rect.remove();
@@ -463,10 +499,10 @@ export class Scene {
         return;
       }
       if (this.pan) {
-        const { moved, zone } = this.pan;
+        const { moved } = this.pan;
         this.pan = null;
         this.svg.classList.remove('panning');
-        if (!moved) this.onPick(zone ? { type: 'zone', id: zone } : null);
+        if (!moved) this.onPick(null);
         return;
       }
       const g = this.drag;

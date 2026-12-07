@@ -73,17 +73,25 @@ export class Zones {
   }
 
   /**
-   * Delete a zone. mode: 'zone' (only it), 'zones' (it + zones inside),
-   * 'all' (it + zones inside + devices inside, with their links).
+   * Delete a zone. mode: 'zone' (only the zone; what it groups stays) or
+   * 'all' (the zone, the zones inside it, and the devices inside it with their links).
    */
   remove(id, mode, points) {
     const z = this.get(id);
     if (!z) return;
     const gone = new Set([z.id]);
-    if (mode === 'zones' || mode === 'all') for (const o of this.innerZones(z)) gone.add(o.id);
+    if (mode === 'all') for (const o of this.innerZones(z)) gone.add(o.id);
     if (mode === 'all') for (const d of this.devicesIn(z, points)) this.removed.add(d);
     this.list = this.list.filter((o) => !gone.has(o.id));
     this.save();
+  }
+
+  /** Move a zone by (dx, dy) screen units, starting from saved rectangles. */
+  moveTo(start, dx, dy) {
+    for (const { id, x, y } of start) {
+      const z = this.get(id);
+      if (z) { z.x = x + dx; z.y = y + dy; }
+    }
   }
 
   /** Default zones around the current layout: groups, then the super zones around them. */

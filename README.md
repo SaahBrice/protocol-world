@@ -29,9 +29,10 @@ missing HTTP token (401), gateway offline. Text fields are also shown as readabl
 Every link in the world is now animated.
 
 **Zones** group the canvas: Sensors, Microcontrollers, Gateways and Cloud, inside the super zones
-Local and Online. Draw your own with the zone tool (drag a rectangle, then name it). Click a zone's
-border or name to rename it or delete it: the zone only, with the zones inside it, or with
-everything inside (devices and their links). Every delete can be undone; reset restores all.
+Local and Online. Draw your own with the zone tool (drag a rectangle, then name it). Drag a zone by its
+border or name to move it with everything inside; click it to rename it, or to delete just the
+zone or all of it (inner zones, devices and their links). Every delete can be undone; reset
+restores all.
 
 ## Run it
 

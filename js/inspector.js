@@ -166,15 +166,11 @@ export class Inspector {
   zoneView({ zone, devices, inner }) {
     const chips = devices.map((id) => `<button class="member" data-pick="device:${id}">${esc(device(id).tag)}</button>`).join('');
     const zchips = inner.map((z) => `<button class="member zone-chip" style="--z:${z.color}" data-pick="zone:${z.id}">${esc(z.name)}</button>`).join('');
-    const del = [
-      ['zone', 'Delete zone only', 'what it groups stays'],
-      ...(inner.length ? [['zones', 'Delete with inner zones', `${inner.length} zone${inner.length > 1 ? 's' : ''} inside go too`]] : []),
-      ...(devices.length ? [['all', 'Delete with everything inside', `${devices.length} device${devices.length > 1 ? 's' : ''} and their links go too`]] : []),
-    ];
+    const del = [['zone', 'Delete zone'], ['all', 'Delete all']];
     return `<label class="zname"><span>Name</span><input data-zone-name value="${esc(zone.name)}" maxlength="40" spellcheck="false"></label>
       ${inner.length ? `<div class="members"><span class="mk">Zones</span>${zchips}</div>` : ''}
       <div class="members"><span class="mk">Devices</span>${chips || '<span class="none">none yet: drag devices in</span>'}</div>
-      <div class="deletes">${del.map(([mode, label, hint]) => `<button class="del${mode === 'all' ? ' danger' : ''}" data-delete="${mode}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg><span class="dl">${label}</span><span class="dh">${hint}</span></button>`).join('')}</div>`;
+      <div class="deletes">${del.map(([mode, label]) => `<button class="del${mode === 'all' ? ' danger' : ''}" data-delete="${mode}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg><span class="dl">${label}</span></button>`).join('')}</div>`;
   }
 
   deviceView(d) {

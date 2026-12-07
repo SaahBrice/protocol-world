@@ -58,9 +58,9 @@ main { position: relative; height: 100%; }
 /* ---------------------------------------------------------------- zones */
 .zone-area { fill: color-mix(in srgb, var(--z) 5%, transparent); stroke: color-mix(in srgb, var(--z) 45%, white); stroke-width: 1.2; pointer-events: none; }
 .zone.super .zone-area { fill: none; stroke-dasharray: 7 5; stroke-width: 1.3; }
-.zone-hit { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; cursor: pointer; }
+.zone-hit { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; cursor: grab; }
 .zone.selected .zone-area { stroke: var(--focus); stroke-width: 2; stroke-dasharray: none; }
-.zone-label { font: 600 12px var(--ui); fill: var(--z); cursor: pointer; letter-spacing: 0.01em; }
+.zone-label { font: 600 12px var(--ui); fill: var(--z); cursor: grab; letter-spacing: 0.01em; }
 .zone-label.super { font-size: 11px; letter-spacing: 0.14em; }
 .zone-label.selected { fill: var(--focus); }
 .zone-preview { fill: rgba(25, 113, 194, 0.06); stroke: var(--focus); stroke-width: 1.5; stroke-dasharray: 5 4; pointer-events: none; }
@@ -282,9 +282,9 @@ main { position: relative; height: 100%; }
 .member:hover { border-color: var(--c); }
 .member.zone-chip { color: var(--z); }
 .members .none { font-size: 12.5px; color: var(--muted); }
-.deletes { display: grid; gap: 6px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
-.del { display: grid; grid-template-columns: 18px 1fr; column-gap: 8px; align-items: center; text-align: left; padding: 8px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); cursor: pointer; }
-.del svg { width: 15px; height: 15px; grid-row: span 2; color: var(--ink-2); }
+.deletes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.del { display: flex; justify-content: center; gap: 7px; align-items: center; padding: 9px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); cursor: pointer; }
+.del svg { width: 15px; height: 15px; color: var(--ink-2); }
 .del .dl { font-weight: 600; font-size: 13px; }
 .del .dh { font-size: 12px; color: var(--muted); }
 .del:hover { background: var(--soft); }
