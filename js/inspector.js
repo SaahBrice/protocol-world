@@ -187,7 +187,7 @@ export class Inspector {
       }
       if (f.row) { row = { tag: f.tag, cells: [], head: f }; rows.push(row); }
       if (!row) return;
-      f.bits.forEach((_, b) => row.cells.push({ field: i, bit: b, by: f.by, kind: f.kind }));
+      f.bits.forEach((_, b) => row.cells.push({ field: i, bit: b, by: f.by, kind: f.bitKinds?.[b] ?? f.kind }));
     });
     const html = rows.map((r) => {
       if (typeof r === 'string') return r;
@@ -203,9 +203,13 @@ export class Inspector {
     const tl = this.getSim().tl;
     const rows = this.spec.rows;
     const w = tl.duration * PX;
+    // fields that belong to one line (UART TX / RX) get their own band above that line
+    const perLine = tl.fields.some((f) => f.line !== undefined);
+    const first = perLine ? 30 : FIRST;
+    const pitch = perLine ? 58 : PITCH;
     let traces = '';
     rows.forEach((r, ri) => {
-      const top = FIRST + ri * PITCH;
+      const top = first + ri * pitch;
       const y = (level, who) => (who === null ? top + HIGH / 2 : top + (level ? 0 : HIGH));
       let run = null;
       tl.ticks.forEach((t, i) => {
@@ -225,12 +229,13 @@ export class Inspector {
     const band = tl.fields.map((f, i) => {
       const x = f.t0 * PX;
       const fw = (f.t1 - f.t0) * PX;
-      return `<g class="fld by-${f.by}" data-field="${i}"><rect x="${x + 0.5}" y="${BAND}" width="${Math.max(1, fw - 1)}" height="22" rx="4"/><text x="${x + fw / 2}" y="${BAND + 15}" text-anchor="middle">${esc(f.short)}</text></g>`;
+      const y = f.line !== undefined ? first + f.line * pitch - 24 : BAND;
+      return `<g class="fld by-${f.by}" data-field="${i}"><rect x="${x + 0.5}" y="${y}" width="${Math.max(1, fw - 1)}" height="18" rx="4"/><text x="${x + fw / 2}" y="${y + 12.5}" text-anchor="middle">${esc(f.short)}</text></g>`;
     }).join('');
-    const h = FIRST + rows.length * PITCH - 8;
+    const h = first + rows.length * pitch - (perLine ? 18 : 8);
     return `<div class="scope" data-scope><svg width="${w + 52}" height="${h}" viewBox="-44 0 ${w + 52} ${h}">
         ${band}${traces}<line class="playhead" data-playhead x1="0" x2="0" y1="0" y2="${h}"/></svg></div>
-      ${this.key(' <span class="k clock"></span>Clock')}<p class="step" data-step></p>`;
+      ${this.key(rows.some((r) => r.who(tl.ticks[0]) === 'clock') ? ' <span class="k clock"></span>Clock' : '')}<p class="step" data-step></p>`;
   }
 
   packetView() {

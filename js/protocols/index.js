@@ -10,6 +10,7 @@
 
 import { registerRead, hex } from './i2c.js';
 import { accelRead } from './spi.js';
+import { transfer, receive, asText, TICKS_PER_BIT } from './uart.js';
 
 // ---------------------------------------------------------------- I2C
 function i2cMake(opts) {
@@ -89,5 +90,70 @@ const SPI = {
   key: { from: 'MCU', to: 'IMU' },
 };
 
-export const SPECS = { i2c: I2C, spi: SPI };
+// ---------------------------------------------------------------- UART
+const BIT = TICKS_PER_BIT;
+const idleOr = (who) => (on) => (on ? who : 'idle');
+
+/** What the receiver of `key` gets, given the scenario. */
+function heard(tl, key, opts) {
+  if (opts.crossed === false) return null;
+  return asText(receive(tl.ticks, key, opts.receiverBit ?? BIT));
+}
+
+function uartResult(parts, opts) {
+  if (opts.crossed === false) return { bad: 'Nothing received', calc: 'TX was wired to the other TX, so no RX pin heard it' };
+  const wrong = parts.some((p) => p.got !== p.sent);
+  const calc = parts.map((p) => `${p.who} got "${p.got}"`).join(', ');
+  if (wrong) return { bad: 'Garbage', calc: `${calc}: the receiver samples at the wrong times` };
+  return { big: parts.map((p) => `"${p.got}"`).join('  '), calc: `${calc} · 8N1, 9600 baud` };
+}
+
+const UART_GPS = {
+  make(opts) {
+    const tl = transfer([{ key: 'tx', text: '$GPGLL', start: 4, by: 'mcu', tag: 'TX' }]);
+    tl.opts = opts;
+    return tl;
+  },
+  scenarios: [
+    { id: 'ok', label: 'Both at 9600 baud', tag: '$GPGLL', good: true, options: {} },
+    { id: 'baud', label: 'MCU set to 4800 baud', tag: 'GARBAGE', options: { receiverBit: BIT * 2 } },
+    { id: 'crossed', label: 'TX wired to TX', tag: 'NOTHING', options: { crossed: false } },
+  ],
+  signals: () => [{ level: (t) => t.tx, driver: (t) => (t.txOn ? 'from' : null), active: () => '' }],
+  rows: [{ name: 'TX', level: (t) => t.tx, who: (t) => idleOr('mcu')(t.txOn) }],
+  result: (tl) => uartResult([{ who: 'MCU A', sent: '$GPGLL', got: heard(tl, 'tx', tl.opts) }], tl.opts),
+  key: { from: 'GPS', to: 'MCU A' },
+};
+
+const UART_AB = {
+  make(opts) {
+    const tl = transfer([
+      { key: 'tx', text: '25.4', start: 4, by: 'mcu', tag: 'TX' },
+      { key: 'rx', text: 'OK', start: 4 + 2 * 11 * BIT, by: 'sensor', tag: 'RX' },
+    ]);
+    tl.opts = opts;
+    return tl;
+  },
+  scenarios: [
+    { id: 'ok', label: 'Both at 9600 baud', tag: 'OK', good: true, options: {} },
+    { id: 'baud', label: 'MCU B set to 14400 baud', tag: 'GARBAGE', options: { receiverBit: (BIT * 9600) / 14400 } },
+    { id: 'crossed', label: 'TX wired to TX', tag: 'NOTHING', options: { crossed: false } },
+  ],
+  // wires: TX (A → B), RX (B → A)
+  signals: () => [
+    { level: (t) => t.tx, driver: (t) => (t.txOn ? 'from' : null), active: () => '' },
+    { level: (t) => t.rx, driver: (t) => (t.rxOn ? 'to' : null), active: () => '' },
+  ],
+  rows: [
+    { name: 'TX', level: (t) => t.tx, who: (t) => idleOr('mcu')(t.txOn) },
+    { name: 'RX', level: (t) => t.rx, who: (t) => idleOr('sensor')(t.rxOn) },
+  ],
+  result: (tl) => uartResult([
+    { who: 'MCU B', sent: '25.4', got: heard(tl, 'tx', tl.opts) },
+    { who: 'MCU A', sent: 'OK', got: heard(tl, 'rx', { ...tl.opts, receiverBit: undefined }) },
+  ], tl.opts),
+  key: { from: 'MCU A', to: 'MCU B' },
+};
+
+export const SPECS = { i2c: I2C, spi: SPI, 'uart-gps': UART_GPS, 'uart-ab': UART_AB };
 export { hex };

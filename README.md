@@ -12,7 +12,11 @@ wrong address (both NACK).
 **SPI** is live too: MCU A reads the IMU's vertical acceleration (register 0x3F) in mode 0 and
 gets 0x40 0x00 = 1.000 g. Errors: IMU unplugged (0xFF), wrong clock mode (every bit shifted).
 
-**Coming next:** UART, Wi-Fi + MQTT, HTTP, BLE, LoRa.
+**UART** is live on both links (8N1, 9600 baud): the GPS streams `$GPGLL` to MCU A, and MCU A
+sends `25.4` to MCU B while B answers `OK` at the same time (full-duplex). Errors: wrong baud
+(garbage), TX wired to TX (nothing arrives).
+
+**Coming next:** Wi-Fi + MQTT, HTTP, BLE, LoRa.
 
 ## Run it
 
