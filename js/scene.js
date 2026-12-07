@@ -138,9 +138,12 @@ export class Scene {
       let a = [geo.s[0] + geo.n[0] * off, geo.s[1] + geo.n[1] * off];
       let b = [geo.e[0] + geo.n[0] * off, geo.e[1] + geo.n[1] * off];
       if (w.name) {
-        // the name is part of the arrow: written along the wire at its tail, "SDA ──>"
+        // the name is part of the arrow, written along the wire next to the sensor
         const room = w.name.length * 5.3 + 8;
-        const tailAtStart = w.dir !== 'back';
+        // always at the sensor's end of the link (between two MCUs: at the receiving one)
+        const toSensor = device(l.to).kind === 'sensor';
+        const fromSensor = device(l.from).kind === 'sensor';
+        const tailAtStart = fromSensor || (!toSensor && w.dir === 'back');
         const [tx, ty] = tailAtStart ? a : b;
         const sgn = tailAtStart ? 1 : -1;
         const c = [tx + geo.dir[0] * sgn * (room / 2 - 1), ty + geo.dir[1] * sgn * (room / 2 - 1)];
