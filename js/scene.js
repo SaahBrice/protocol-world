@@ -196,9 +196,9 @@ export class Scene {
     g.style.setProperty('--c', p.color);
     const pool = Array.from({ length: 3 }, () => {
       const e = el('g', { class: 'packet', display: 'none' }, g);
-      el('rect', { x: -9, y: -6.5, width: 18, height: 13, rx: 2.5, class: 'env' }, e);
-      el('path', { d: 'M-8 -5.5 L0 1 L8 -5.5', class: 'flap' }, e);
-      el('path', { d: 'M-4 -4 L4 4 M4 -4 L-4 4', class: 'lost-x' }, e);
+      el('rect', { x: -5.5, y: -4, width: 11, height: 8, rx: 1.5, class: 'env' }, e);
+      el('path', { d: 'M-4.8 -3.3 L0 0.6 L4.8 -3.3', class: 'flap' }, e);
+      el('path', { d: 'M-2.5 -2.5 L2.5 2.5 M2.5 -2.5 L-2.5 2.5', class: 'lost-x' }, e);
       return e;
     });
     this.waves.set(l.id, { geo, wires, color: p.color, pool, radio: true });
@@ -218,7 +218,7 @@ export class Scene {
       const along = p.lost ? Math.min(f, lostAt) : f;
       const u = p.by === 'from' ? along : 1 - along;
       const x = wire.a[0] + (wire.b[0] - wire.a[0]) * u;
-      const y = wire.a[1] + (wire.b[1] - wire.a[1]) * u - 9;
+      const y = wire.a[1] + (wire.b[1] - wire.a[1]) * u;
       const e = w.pool[n++];
       e.setAttribute('display', '');
       e.setAttribute('transform', `translate(${x.toFixed(1)},${y.toFixed(1)})`);
