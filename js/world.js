@@ -1,0 +1,51 @@
+// What exists in the world: devices, the links between them, and the protocol each link speaks.
+// Positions are on a layout grid (col → right, row → down); iso.js turns them into the
+// isometric picture.
+
+export const PROTOCOLS = {
+  i2c: { name: 'I2C', color: '#0B8A5E', kind: 'wired', about: 'Two wires (SCL clock, SDA data), many devices, each with an address.' },
+  spi: { name: 'SPI', color: '#6741D9', kind: 'wired', about: 'Four wires, one chip-select per device, fast and full-duplex.' },
+  uart: { name: 'UART', color: '#D9480F', kind: 'wired', about: 'Two wires (TX, RX), no clock: both sides agree on the speed.' },
+  wifi: { name: 'Wi-Fi', color: '#1971C2', kind: 'radio', about: 'Radio link to a router, then the internet.' },
+  ble: { name: 'BLE', color: '#0C8599', kind: 'radio', about: 'Bluetooth Low Energy: short range, very little power.' },
+  lora: { name: 'LoRa', color: '#C2255C', kind: 'radio', about: 'Long range, tiny packets, years on a battery.' },
+  net: { name: 'MQTT / HTTP', color: '#495057', kind: 'internet', about: 'Messages over the internet to the cloud.' },
+};
+
+// size: [width (x), depth (y), height (z)] in world units
+export const DEVICES = [
+  { id: 'temp', name: 'Temperature sensor', tag: 'TEMP', kind: 'sensor', at: [-2.4, -4.6], size: [1.3, 1.3, 0.35],
+    role: 'I2C target at address 0x48. It measures the air and keeps the result in register 0x00.' },
+  { id: 'imu', name: 'Motion sensor (IMU)', tag: 'IMU', kind: 'sensor', at: [0, 0], size: [1.3, 1.3, 0.35],
+    role: 'Accelerometer and gyroscope. Talks SPI because it has a lot of data to send, fast.' },
+  { id: 'gps', name: 'GPS module', tag: 'GPS', kind: 'sensor', at: [0, 3.2], size: [1.5, 1.5, 0.35],
+    role: 'Sends position sentences as text over UART, once per second.' },
+  { id: 'mcuA', name: 'MCU A · sensor hub', tag: 'MCU A', kind: 'mcu', at: [5.2, 0], size: [2.1, 2.1, 0.45],
+    role: 'Microcontroller that reads every sensor (I2C controller, SPI controller, UART receiver).' },
+  { id: 'mcuB', name: 'MCU B · radio', tag: 'MCU B', kind: 'mcu', at: [10.4, 0], size: [2.1, 2.1, 0.45],
+    role: 'Microcontroller with radios. Gets sensor data from MCU A and sends it to the cloud.' },
+  { id: 'phone', name: 'Phone', tag: 'PHONE', kind: 'phone', at: [15.6, -3.6], size: [0.9, 1.6, 0.18],
+    role: 'Receives readings over BLE and forwards them through its own internet connection.' },
+  { id: 'router', name: 'Wi-Fi router', tag: 'ROUTER', kind: 'router', at: [15.6, 0], size: [1.9, 1.1, 0.5],
+    role: 'Bridges Wi-Fi to the internet.' },
+  { id: 'lora', name: 'LoRa gateway', tag: 'LoRa GW', kind: 'gateway', at: [15.6, 3.6], size: [1.1, 1.1, 1.3],
+    role: 'Listens for LoRa packets from kilometres away and forwards them to the cloud.' },
+  { id: 'cloud', name: 'Cloud', tag: 'CLOUD', kind: 'cloud', at: [20.8, 0], size: [2.6, 2.6, 0], lift: 2.2,
+    role: 'An MQTT broker and a web server: where the readings end up.' },
+];
+
+// `from` is the side that starts the conversation (controller / sender)
+export const LINKS = [
+  { id: 'i2c', from: 'mcuA', to: 'temp', protocol: 'i2c', lines: ['SCL', 'SDA'], live: true },
+  { id: 'spi', from: 'mcuA', to: 'imu', protocol: 'spi', lines: ['SCK', 'MOSI', 'MISO', 'CS'] },
+  { id: 'uart-gps', from: 'gps', to: 'mcuA', protocol: 'uart', lines: ['TX→RX'] },
+  { id: 'uart-ab', from: 'mcuA', to: 'mcuB', protocol: 'uart', lines: ['TX', 'RX'] },
+  { id: 'ble', from: 'mcuB', to: 'phone', protocol: 'ble' },
+  { id: 'wifi', from: 'mcuB', to: 'router', protocol: 'wifi' },
+  { id: 'lora', from: 'mcuB', to: 'lora', protocol: 'lora' },
+  { id: 'net-phone', from: 'phone', to: 'cloud', protocol: 'net', quiet: true },
+  { id: 'net-router', from: 'router', to: 'cloud', protocol: 'net' },
+  { id: 'net-lora', from: 'lora', to: 'cloud', protocol: 'net', quiet: true },
+];
+
+export const device = (id) => DEVICES.find((d) => d.id === id);
