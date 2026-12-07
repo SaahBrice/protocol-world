@@ -16,6 +16,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 
 const ICONS = {
   bits: '<path d="M2 3h4v10H2zM10 3h4v10h-4z" fill="none" stroke="currentColor" stroke-width="1.5"/>',
+  bytes: '<path d="M2 3.5h12M2 8h12M2 12.5h12" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.2 1.3"/>',
   wave: '<path d="M1 11h3V5h4v6h3V5h4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
   packet: '<path d="M1.5 4.5h4v7h-4zM6 4.5h5v7H6zM11.5 4.5h3v7h-3z" fill="none" stroke="currentColor" stroke-width="1.4"/>',
   error: '<path d="M8 2l6.5 11.5h-13z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 6.5v3.2M8 11.3v.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
@@ -116,9 +117,13 @@ export class Inspector {
       help = `<button class="w-help" aria-pressed="${!!this.about}" title="What is ${esc(p.name)}?" aria-label="About ${esc(p.name)}">?</button>`;
       if (this.about) body = this.aboutView(l.protocol);
       else if (l.live) {
-        tabs = `<nav class="w-tabs" role="tablist">${[['bits', 'Bits'], ['wave', 'Waveform'], ['packet', 'Packet'], ['error', 'Errors']]
+        const radio = !!this.spec.radio;
+        const list = radio ? [['packet', 'Packets'], ['bytes', 'Bytes'], ['error', 'Errors']] : [['bits', 'Bits'], ['wave', 'Waveform'], ['packet', 'Packet'], ['error', 'Errors']];
+        if (!list.some(([id]) => id === this.tab)) this.tab = list[0][0];
+        tabs = `<nav class="w-tabs" role="tablist">${list
           .map(([id, name]) => `<button role="tab" data-tab="${id}" aria-selected="${this.tab === id}">${icon(id)}<span>${name}</span></button>`).join('')}</nav>`;
-        body = this.tab === 'wave' ? this.waveView(p) : this.tab === 'packet' ? this.packetView() : this.tab === 'error' ? this.errorView() : this.bitsView();
+        if (radio) body = this.tab === 'bytes' ? this.bytesView() : this.tab === 'error' ? this.errorView() : this.packetsView();
+        else body = this.tab === 'wave' ? this.waveView(p) : this.tab === 'packet' ? this.packetView() : this.tab === 'error' ? this.errorView() : this.bitsView();
       } else body = this.futureView(l, p);
       if (this.about) tabs = '';
     }
@@ -238,6 +243,38 @@ export class Inspector {
       ${this.key(rows.some((r) => r.who(tl.ticks[0]) === 'clock') ? ' <span class="k clock"></span>Clock' : '')}<p class="step" data-step></p>`;
   }
 
+  // ------------------------------------------------------------------ radio views
+  /** Every packet of the conversation, each as a row of field blocks. */
+  packetsView() {
+    const tl = this.getSim().tl;
+    const k = this.spec.key;
+    const html = tl.packets.map((p, i) => {
+      const blocks = p.fields.map((x) => `<span class="pf ${x.part}" title="${esc(x.meaning)}"><span class="n">${esc(x.name)}</span><span class="v">${x.bytes.length ? `${x.bytes.length} B` : '—'}</span></span>`).join('');
+      return `<div class="pk by-${p.by === 'from' ? 'mcu' : 'sensor'}${p.lost ? ' lost' : ''}" data-field="${i}">
+        <div class="pk-head"><span class="dir">${p.by === 'from' ? `${esc(k.from)} →` : `← ${esc(k.to)}`}</span><span class="pk-name">${esc(p.name)}</span><span class="pk-size">${p.size} bytes</span>${p.lost ? '<span class="pk-lost">LOST</span>' : ''}</div>
+        <div class="pk-fields">${blocks}</div></div>`;
+    }).join('');
+    return `<div class="pks">${html}</div><p class="step" data-step></p><div class="reading" data-result></div>`;
+  }
+
+  /** The bytes of the packet on the air right now (or the last one), coloured by field. */
+  bytesView() {
+    return `<div data-bytes></div><p class="step" data-step></p>`;
+  }
+
+  bytesHtml(p) {
+    if (!p) return '<p class="soon">Waiting for the first packet…</p>';
+    let cells = '';
+    const legend = [];
+    p.fields.forEach((x, fi) => {
+      const shade = fi % 2 ? 'b' : 'a';
+      legend.push(`<span class="lg ${x.part} ${shade}" title="${esc(x.meaning)}">${esc(x.name)}</span>`);
+      for (const b of x.bytes) cells += `<span class="hx ${x.part} ${shade}" title="${esc(x.name)}: ${esc(x.meaning)}">${b === null ? '··' : b.toString(16).toUpperCase().padStart(2, '0')}</span>`;
+    });
+    return `<div class="hx-head"><span class="pk-name">${esc(p.name)}</span><span class="pk-size">${p.size} bytes</span>${p.lost ? '<span class="pk-lost">LOST</span>' : ''}</div>
+      <div class="hex">${cells}</div><div class="legend-row">${legend.join('')}</div>`;
+  }
+
   packetView() {
     const tl = this.getSim().tl;
     const blocks = tl.fields.map((f, i) => {
@@ -274,9 +311,20 @@ export class Inspector {
       const sx = x + 36;
       if (sx < scope.scrollLeft + view * 0.1 || sx > scope.scrollLeft + view * 0.85) scope.scrollLeft = Math.max(0, sx - view * 0.35);
     }
+    const res = this.win.querySelector('[data-result]');
+    if (res) {
+      const finished = sim.t >= tl.duration - 1;
+      const r = this.spec.result(tl);
+      const html = !finished ? '<span class="big wait">…</span>'
+        : r.bad ? `<span class="big bad">${esc(r.bad)}</span><span class="calc">${esc(r.calc)}</span>`
+        : `<span class="big">${esc(r.big)}</span><span class="calc">${esc(r.calc)}</span>`;
+      if (res.dataset.html !== html) { res.innerHTML = html; res.dataset.html = html; }
+    }
     const { idx, step } = sim.current();
     if (idx === this.lastStep && !force) return;
     this.lastStep = idx;
+    const bytes = this.win.querySelector('[data-bytes]');
+    if (bytes) bytes.innerHTML = this.bytesHtml(tl.packets?.[Math.max(0, idx)] && idx >= 0 ? tl.packets[idx] : null);
 
     for (const e of this.win.querySelectorAll('[data-step]')) {
       const k = this.spec.key;
@@ -302,13 +350,6 @@ export class Inspector {
         c.classList.toggle('cur', !!step && step.field === fi && b === (seen.get(fi) ?? 0) - 1);
       }
     }
-    const res = this.win.querySelector('[data-result]');
-    if (res) {
-      const finished = sim.t >= tl.duration - 1;
-      const r = this.spec.result(tl);
-      res.innerHTML = !finished ? '<span class="big wait">…</span>'
-        : r.bad ? `<span class="big bad">${esc(r.bad)}</span><span class="calc">${esc(r.calc)}</span>`
-        : `<span class="big">${esc(r.big)}</span><span class="calc">${esc(r.calc)}</span>`;
-    }
+
   }
 }

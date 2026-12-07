@@ -16,7 +16,12 @@ gets 0x40 0x00 = 1.000 g. Errors: IMU unplugged (0xFF), wrong clock mode (every 
 sends `25.4` to MCU B while B answers `OK` at the same time (full-duplex). Errors: wrong baud
 (garbage), TX wired to TX (nothing arrives).
 
-**Coming next:** Wi-Fi + MQTT, HTTP, BLE, LoRa.
+**Radio** is live as packets flying along the links, with every field and byte in the inspector:
+BLE (advertise, connect, notify 25.40 °C), Wi-Fi (an 802.11 frame carrying IPv4 > TCP > MQTT
+PUBLISH home/temp = 25.4, then the ACK), LoRa (a LoRaWAN uplink). Errors: out of range, weak
+signal with a retry, too far from the gateway. Checksums the radio computes are shown as ··.
+
+**Coming next:** the internet hop to the cloud (MQTT / HTTP).
 
 ## Run it
 

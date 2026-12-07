@@ -185,7 +185,54 @@ export class Scene {
 
     g.addEventListener('click', (e) => this.onPick({ type: 'link', id: l.id }, e));
     g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.onPick({ type: 'link', id: l.id }, e); } });
-    if (l.live) this.makeWave(l, geo, wires);
+    if (l.live && p.kind === 'wired') this.makeWave(l, geo, wires);
+    else if (l.live) this.makePackets(l, geo, wires);
+  }
+
+  /** A few envelope shapes that fly along a radio link. */
+  makePackets(l, geo, wires) {
+    const p = PROTOCOLS[l.protocol];
+    const g = el('g', { class: 'packets' }, this.waveLayer);
+    g.style.setProperty('--c', p.color);
+    const pool = Array.from({ length: 3 }, () => {
+      const e = el('g', { class: 'packet', display: 'none' }, g);
+      el('rect', { x: -9, y: -6.5, width: 18, height: 13, rx: 2.5, class: 'env' }, e);
+      el('path', { d: 'M-8 -5.5 L0 1 L8 -5.5', class: 'flap' }, e);
+      el('path', { d: 'M-4 -4 L4 4 M4 -4 L-4 4', class: 'lost-x' }, e);
+      return e;
+    });
+    this.waves.set(l.id, { geo, wires, color: p.color, pool, radio: true });
+  }
+
+  /** Packets in flight at time T: each leaves its sender and travels to the other end. */
+  drawPackets(linkId, tl, T) {
+    const w = this.waves.get(linkId);
+    if (!w?.radio) return;
+    const wire = w.wires[0];
+    let n = 0;
+    let active = '';
+    for (const p of tl.packets) {
+      if (T < p.t0 || T > p.t1 || n >= w.pool.length) continue;
+      const f = (T - p.t0) / (p.t1 - p.t0);
+      const lostAt = 0.55;
+      const along = p.lost ? Math.min(f, lostAt) : f;
+      const u = p.by === 'from' ? along : 1 - along;
+      const x = wire.a[0] + (wire.b[0] - wire.a[0]) * u;
+      const y = wire.a[1] + (wire.b[1] - wire.a[1]) * u - 9;
+      const e = w.pool[n++];
+      e.setAttribute('display', '');
+      e.setAttribute('transform', `translate(${x.toFixed(1)},${y.toFixed(1)})`);
+      const gone = !!p.lost && f > lostAt;
+      e.classList.toggle('lost', gone);
+      e.style.opacity = gone ? String(Math.max(0, 1 - (f - lostAt) / (1 - lostAt))) : '1';
+      if (!gone) active = p.by;
+    }
+    for (; n < w.pool.length; n++) w.pool[n].setAttribute('display', 'none');
+    if (wire.dir === 'both' && wire.active !== active) {
+      wire.active = active;
+      wire.path.setAttribute('marker-end', this.marker(w.color, active === 'from' ? '-on' : active === 'to' ? '-dim' : ''));
+      wire.path.setAttribute('marker-start', this.marker(w.color, active === 'to' ? '-on' : active === 'from' ? '-dim' : ''));
+    }
   }
 
   makeWave(l, geo, wires) {
@@ -361,7 +408,7 @@ export class Scene {
    */
   drawWave(linkId, tl, T, signals) {
     const w = this.waves.get(linkId);
-    if (!w) return;
+    if (!w || w.radio) return;
     const pad = HEAD + 2;
     w.wires.forEach((wire, i) => {
       const sig = signals[i];

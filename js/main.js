@@ -65,7 +65,8 @@ function render() {
     const { step } = sim.current();
     const live = sim.t < sim.tl.duration && step && step.t1 > sim.t - 2;
     const talking = live ? (step.by === 'mcu' ? 'from' : 'to') : '';
-    scene.drawWave(id, sim.tl, sim.t, SPECS[id].signals(sim.tl, talking));
+    if (SPECS[id].radio) scene.drawPackets(id, sim.tl, sim.t);
+    else scene.drawWave(id, sim.tl, sim.t, SPECS[id].signals(sim.tl, talking));
   }
   inspector.update();
   const playing = all().some((s) => s.playing && s.stopAt === null);

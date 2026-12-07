@@ -11,6 +11,7 @@
 import { registerRead, hex } from './i2c.js';
 import { accelRead } from './spi.js';
 import { transfer, receive, asText, TICKS_PER_BIT } from './uart.js';
+import { blePackets, wifiPackets, loraPackets, schedule } from './radio.js';
 
 // ---------------------------------------------------------------- I2C
 function i2cMake(opts) {
@@ -155,5 +156,49 @@ const UART_AB = {
   key: { from: 'MCU A', to: 'MCU B' },
 };
 
-export const SPECS = { i2c: I2C, spi: SPI, 'uart-gps': UART_GPS, 'uart-ab': UART_AB };
+// ---------------------------------------------------------------- radio links: packets, not bits
+const BLE = {
+  radio: true,
+  make(opts) {
+    const ps = blePackets();
+    if (opts.lost) ps[2].lost = true;
+    return schedule(ps);
+  },
+  scenarios: [
+    { id: 'ok', label: 'Phone close by', tag: 'NOTIFIED', good: true, options: {} },
+    { id: 'range', label: 'Phone out of range', tag: 'LOST', options: { lost: true } },
+  ],
+  result: (tl) => (tl.packets.at(-1).lost
+    ? { bad: 'Lost', calc: 'out of range: the notification never reached the phone' }
+    : { big: '25.40 °C', calc: 'the phone got the notification (0x09EC = 2540)' }),
+  key: { from: 'MCU B', to: 'Phone' },
+};
+
+const WIFI = {
+  radio: true,
+  make: (opts) => schedule(wifiPackets({ retry: !!opts.retry })),
+  scenarios: [
+    { id: 'ok', label: 'Good signal', tag: 'ACK', good: true, options: {} },
+    { id: 'weak', label: 'Weak signal', tag: 'RETRY', options: { retry: true } },
+  ],
+  result: (tl) => (tl.packets.some((p) => p.lost)
+    ? { big: 'Delivered', calc: 'the first frame was lost; the retry got through and was acknowledged' }
+    : { big: 'Published', calc: 'home/temp = "25.4", acknowledged by the router' }),
+  key: { from: 'MCU B', to: 'Router' },
+};
+
+const LORA = {
+  radio: true,
+  make: (opts) => schedule(loraPackets({ lost: !!opts.lost }), { fly: 60 }),
+  scenarios: [
+    { id: 'ok', label: 'Gateway in range', tag: 'RECEIVED', good: true, options: {} },
+    { id: 'far', label: 'Too far from the gateway', tag: 'LOST', options: { lost: true } },
+  ],
+  result: (tl) => (tl.packets[0].lost
+    ? { bad: 'Lost', calc: 'the signal faded before reaching the gateway (low RSSI / SNR)' }
+    : { big: 'Received', calc: 'uplink 42 forwarded to the network server' }),
+  key: { from: 'MCU B', to: 'Gateway' },
+};
+
+export const SPECS = { i2c: I2C, spi: SPI, 'uart-gps': UART_GPS, 'uart-ab': UART_AB, ble: BLE, wifi: WIFI, lora: LORA };
 export { hex };
