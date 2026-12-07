@@ -192,10 +192,10 @@ export class Scene {
   /** A few envelope shapes that fly along a radio link. */
   makePackets(l, geo, wires) {
     const p = PROTOCOLS[l.protocol];
-    const g = el('g', { class: 'packets' }, this.waveLayer);
+    const g = el('g', { class: 'envelopes' }, this.waveLayer);
     g.style.setProperty('--c', p.color);
     const pool = Array.from({ length: 3 }, () => {
-      const e = el('g', { class: 'packet', display: 'none' }, g);
+      const e = el('g', { class: 'envelope', style: 'display:none' }, g);
       el('rect', { x: -5.5, y: -4, width: 11, height: 8, rx: 1.5, class: 'env' }, e);
       el('path', { d: 'M-4.8 -3.3 L0 0.6 L4.8 -3.3', class: 'flap' }, e);
       el('path', { d: 'M-2.5 -2.5 L2.5 2.5 M2.5 -2.5 L-2.5 2.5', class: 'lost-x' }, e);
@@ -223,14 +223,14 @@ export class Scene {
       const x = ww.a[0] + (ww.b[0] - ww.a[0]) * u;
       const y = ww.a[1] + (ww.b[1] - ww.a[1]) * u;
       const e = w.pool[n++];
-      e.setAttribute('display', '');
+      e.style.display = '';
       e.setAttribute('transform', `translate(${x.toFixed(1)},${y.toFixed(1)})`);
       const gone = !!p.lost && f > lostAt;
       e.classList.toggle('lost', gone);
       e.style.opacity = gone ? String(Math.max(0, 1 - (f - lostAt) / (1 - lostAt))) : '1';
       if (!gone) active = p.by;
     }
-    for (; n < w.pool.length; n++) w.pool[n].setAttribute('display', 'none');
+    for (; n < w.pool.length; n++) w.pool[n].style.display = 'none';
     if (wire.dir === 'both' && wire.active !== active) {
       wire.active = active;
       wire.path.setAttribute('marker-end', this.marker(w.color, active === 'from' ? '-on' : active === 'to' ? '-dim' : ''));
