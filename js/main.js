@@ -1,58 +1,70 @@
-// Wires everything together: scene, playback, panel, controls. Animates only while playing,
-// and pauses when the tab is hidden, so the laptop stays cool.
+// Wires everything together: scene, playback, inspector, toolbar. Animates only while playing,
+// pauses when the tab is hidden, and remembers where you dragged the devices.
 
 import { Scene } from './scene.js';
 import { Sim } from './sim.js';
-import { Panel } from './panel.js';
+import { Inspector, SCENARIOS } from './inspector.js';
 import { registerRead } from './protocols/i2c.js';
+import { DEVICES, HOME } from './world.js';
 
-const sim = new Sim((opts) => registerRead({ address: 0x48, register: 0x00, data: [0x19, 0x60], ...opts }));
 const $ = (s) => document.querySelector(s);
+const STORE = 'protocol-world.layout';
 
-let selection = null;
+// where the devices were left last time
+try {
+  const saved = JSON.parse(localStorage.getItem(STORE) ?? '{}');
+  for (const d of DEVICES) if (Array.isArray(saved[d.id])) d.at = saved[d.id];
+} catch { /* a broken save just means the default layout */ }
+const saveLayout = () => localStorage.setItem(STORE, JSON.stringify(Object.fromEntries(DEVICES.map((d) => [d.id, d.at]))));
+
+const sim = new Sim((opts) => registerRead({ register: 0x00, data: [0x19, 0x60], ...opts }));
+Object.assign(sim.options, SCENARIOS[0].options);
+sim.reset();
+
 const pick = (sel) => {
-  selection = sel;
   scene.select(sel);
-  panel.open(sel);
-  document.body.classList.toggle('panel-open', !!sel);
+  inspector.open(sel, sel ? scene.rectOf(sel) : null);
 };
 
-const scene = new Scene($('#world'), pick);
-const panel = new Panel($('#panel'), {
+const scene = new Scene($('#world'), {
   onPick: pick,
+  onMoved: (done) => { render(); if (done) saveLayout(); },
+});
+
+const inspector = new Inspector($('#inspector'), {
   getSim: () => sim,
-  onOption: (opts) => {
-    Object.assign(sim.options, opts);
+  scenario: 'ok',
+  onClose: () => pick(null),
+  onPick: pick,
+  onScenario: (id) => {
+    Object.assign(sim.options, SCENARIOS.find((s) => s.id === id).options);
     sim.reset();
-    panel.open(selection);
-    render();
+    inspector.render();
+    if (!sim.playing) sim.play();
+    kick();
   },
 });
 
+// ------------------------------------------------------------------ toolbar
+const SPEED_ORDER = ['slow', 'normal', 'fast'];
 const playBtn = $('#play');
-const nowText = $('#now-text');
-const count = $('#count');
-let lastIdx = -2;
+const speedBtn = $('#speed');
 
 function render() {
-  scene.drawWave('i2c', sim.tl, sim.t);
-  panel.update();
-  const { idx, step } = sim.current();
-  if (idx !== lastIdx) {
-    lastIdx = idx;
-    nowText.textContent = step ? step.text : 'Bus idle. Click any wire or device to look inside.';
-    count.textContent = step ? `I2C · step ${idx + 1} of ${sim.tl.steps.length}` : 'I2C · idle';
-  }
-  playBtn.setAttribute('aria-pressed', String(sim.playing && sim.stopAt === null));
-  playBtn.querySelector('span').textContent = sim.playing && sim.stopAt === null ? 'Pause' : 'Play';
+  const { step } = sim.current();
+  const live = sim.t < sim.tl.duration && step && step.t1 > sim.t - 2;
+  scene.drawWave('i2c', sim.tl, sim.t, live ? (step.by === 'mcu' ? 'from' : 'to') : '');
+  inspector.update();
+  const playing = sim.playing && sim.stopAt === null;
+  playBtn.setAttribute('aria-pressed', String(playing));
+  playBtn.title = playing ? 'Pause (space)' : 'Play (space)';
 }
 
 let raf = 0;
 let last = 0;
 function frame(now) {
-  const dt = Math.min(0.1, (now - last) / 1000);
+  sim.advance(Math.min(0.1, (now - last) / 1000));
   last = now;
-  sim.advance(dt);
   render();
   raf = sim.playing ? requestAnimationFrame(frame) : 0;
 }
@@ -67,20 +79,29 @@ function kick() {
 playBtn.addEventListener('click', () => { if (sim.playing && sim.stopAt === null) sim.pause(); else sim.play(); kick(); });
 $('#step').addEventListener('click', () => { sim.step(); kick(); });
 $('#restart').addEventListener('click', () => { sim.t = 0; kick(); });
-for (const b of document.querySelectorAll('[data-speed]')) {
-  b.addEventListener('click', () => {
-    sim.speed = b.dataset.speed;
-    for (const o of document.querySelectorAll('[data-speed]')) o.setAttribute('aria-pressed', String(o === b));
-  });
-}
+speedBtn.addEventListener('click', () => {
+  sim.speed = SPEED_ORDER[(SPEED_ORDER.indexOf(sim.speed) + 1) % SPEED_ORDER.length];
+  speedBtn.dataset.speed = sim.speed;
+  speedBtn.title = `Speed: ${sim.speed}`;
+});
+$('#fit').addEventListener('click', () => scene.fit());
+$('#reset').addEventListener('click', () => {
+  for (const d of DEVICES) d.at = [...HOME[d.id]];
+  localStorage.removeItem(STORE);
+  scene.build(true);
+  render();
+});
+
 document.addEventListener('keydown', (e) => {
-  if (e.target.closest('input, button, [role="button"]') && e.key !== 'ArrowRight') return;
-  if (e.key === ' ') { e.preventDefault(); playBtn.click(); }
+  if (e.target.closest('input, textarea')) return;
+  if (e.key === ' ' && !e.target.closest('button, [role="button"]')) { e.preventDefault(); playBtn.click(); }
   else if (e.key === 'ArrowRight') { e.preventDefault(); $('#step').click(); }
   else if (e.key === 'Escape') pick(null);
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden && sim.playing) { sim.pause(); render(); } });
 
-// start moving straight away, unless the visitor asked for less motion
 if (!matchMedia('(prefers-reduced-motion: reduce)').matches) sim.play();
 kick();
+
+// handy from the browser console: protocolWorld.sim.t = 40; protocolWorld.render()
+window.protocolWorld = { sim, render, scene };

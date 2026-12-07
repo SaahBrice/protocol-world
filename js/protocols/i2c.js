@@ -43,8 +43,13 @@ export function registerRead({ address = 0x48, register = 0x00, data = [0x19, 0x
     scl = 0; put();                      // SCL falls
     sda = value; put();                  // SDA changes while SCL is low
     scl = 1; put(); put();               // SCL high: the other side reads SDA
+    const n = f.kind === 'address' ? 7 : 8;
+    const name = who === 'mcu' ? 'MCU' : 'sensor';
+    const short = f.kind === 'ack' ? `${value ? 'NACK' : 'ACK'} · ${name}`
+      : f.kind === 'rw' ? (value ? 'Read' : 'Write')
+      : `${f.name} · bit ${n - 1 - f.bits.length} = ${value}`;
     f.bits.push(value);
-    steps.push({ t0, t1: now(), kind: f.kind, field: fields.length - 1, value, text });
+    steps.push({ t0, t1: now(), kind: f.kind, field: fields.length - 1, value, text, short, by: who });
   };
 
   const byte = (name, kind, by, value, meaning, textOf) =>
@@ -66,7 +71,7 @@ export function registerRead({ address = 0x48, register = 0x00, data = [0x19, 0x
       }
       sda = 0; put(); put();             // SDA falls while SCL is high: START
       steps.push({
-        t0, t1: now(), kind: 'start', field: fields.length - 1,
+        t0, t1: now(), kind: 'start', field: fields.length - 1, by: 'mcu', short: repeated ? 'Repeated START' : 'START',
         text: repeated
           ? 'Repeated START: the MCU starts again without freeing the bus, this time to read.'
           : 'START: the MCU pulls SDA low while SCL is still high. Every device on the bus starts listening.',
@@ -81,7 +86,7 @@ export function registerRead({ address = 0x48, register = 0x00, data = [0x19, 0x
       sda = 0; put();                    // hold SDA low...
       scl = 1; put();                    // ...clock goes high...
       sda = 1; put();                    // ...then SDA rises while SCL is high: STOP
-      steps.push({ t0, t1: now(), kind: 'stop', field: fields.length - 1, text });
+      steps.push({ t0, t1: now(), kind: 'stop', field: fields.length - 1, text, short: 'STOP', by: 'mcu' });
     });
 
   // address byte = 7-bit address + R/W bit

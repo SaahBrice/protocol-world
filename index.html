@@ -3,47 +3,38 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Protocol World · watch embedded devices talk</title>
-  <meta name="description" content="An isometric world where you watch I2C, SPI, UART and IoT radio protocols travel on the wires, bit by bit.">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <title>Protocol World</title>
+  <meta name="description" content="Watch embedded protocols travel on the wires, bit by bit, in an isometric world.">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <header class="bar">
-    <div class="brand">
-      <h1>Protocol World</h1>
-      <p>Sensors to MCU to cloud. Click a wire or a device to look inside.</p>
-    </div>
-    <div class="controls" role="group" aria-label="Playback">
-      <button id="play" class="btn primary" aria-pressed="false" title="Play / pause (space)">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M4 2.5v11l9-5.5z"/><path class="i-pause" d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg><span>Play</span>
-      </button>
-      <button id="step" class="btn" title="Next bit (→)">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5v11l7-5.5z"/><path d="M11 2.5h2.5v11H11z"/></svg><span>Step</span>
-      </button>
-      <button id="restart" class="btn" title="Start the conversation again">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3a5 5 0 1 1-4.6 3H1.5L4.5 2l3 4H5.6A3 3 0 1 0 8 5z"/></svg><span>Restart</span>
-      </button>
-      <div class="speed" role="group" aria-label="Speed">
-        <button data-speed="slow" aria-pressed="false">Slow</button>
-        <button data-speed="normal" aria-pressed="true">Normal</button>
-        <button data-speed="fast" aria-pressed="false">Fast</button>
-      </div>
-    </div>
-  </header>
-
   <main>
-    <svg id="world" role="img" aria-label="Isometric map: three sensors, two microcontrollers, a phone, a Wi-Fi router, a LoRa gateway and the cloud, connected by protocol links"></svg>
-    <aside id="panel" hidden aria-live="polite"></aside>
+    <svg id="world" role="img" aria-label="Isometric map of sensors, microcontrollers, gateways and the cloud, connected by protocol links. Drag devices to move them; click a device or link to inspect it."></svg>
+
+    <section id="inspector" class="window" hidden aria-live="polite"></section>
+
+    <div class="toolbar" role="toolbar" aria-label="Playback">
+      <button id="play" aria-pressed="false" title="Play (space)" aria-label="Play or pause">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M4.5 2.8v10.4l8.5-5.2z"/><path class="i-pause" d="M4 3h3v10H4zM9 3h3v10H9z"/></svg>
+      </button>
+      <button id="step" title="Next bit (→)" aria-label="Next bit">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3v10l7-5z"/><path d="M11 3h2.4v10H11z"/></svg>
+      </button>
+      <button id="restart" title="Restart" aria-label="Restart">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 8a4.8 4.8 0 1 0 1.5-3.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M3 1.8v3.6h3.6z"/></svg>
+      </button>
+      <button id="speed" data-speed="normal" title="Speed: normal" aria-label="Change speed">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path class="s1" d="M2 4l4 4-4 4z"/><path class="s2" d="M6.5 4l4 4-4 4z"/><path class="s3" d="M11 4l4 4-4 4z"/></svg>
+      </button>
+      <span class="sep" aria-hidden="true"></span>
+      <button id="fit" title="Fit to screen" aria-label="Fit to screen">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button id="reset" title="Put devices back" aria-label="Reset layout">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 9.5l5.5 3 5.5-3M2.5 6.5L8 3.5l5.5 3L8 9.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
   </main>
-
-  <footer class="now">
-    <span id="count" class="count">I2C · idle</span>
-    <p id="now-text">Bus idle. Click any wire or device to look inside.</p>
-  </footer>
-
   <script type="module" src="js/main.js"></script>
 </body>
 </html>

@@ -30,22 +30,31 @@ export const DEVICES = [
     role: 'Bridges Wi-Fi to the internet.' },
   { id: 'lora', name: 'LoRa gateway', tag: 'LoRa GW', kind: 'gateway', at: [15.6, 3.6], size: [1.1, 1.1, 1.3],
     role: 'Listens for LoRa packets from kilometres away and forwards them to the cloud.' },
-  { id: 'cloud', name: 'Cloud', tag: 'CLOUD', kind: 'cloud', at: [20.8, 0], size: [2.6, 2.6, 0], lift: 2.2,
+  { id: 'cloud', name: 'Cloud', tag: 'CLOUD', kind: 'cloud', at: [22.6, 0], size: [2.6, 2.6, 0], lift: 2.2,
     role: 'An MQTT broker and a web server: where the readings end up.' },
 ];
 
-// `from` is the side that starts the conversation (controller / sender)
+// `from` is the side that starts the conversation (controller / sender).
+// duplex: 'simplex' one way only, 'half' both ways but one at a time, 'full' both ways at once.
 export const LINKS = [
-  { id: 'i2c', from: 'mcuA', to: 'temp', protocol: 'i2c', lines: ['SCL', 'SDA'], live: true },
-  { id: 'spi', from: 'mcuA', to: 'imu', protocol: 'spi', lines: ['SCK', 'MOSI', 'MISO', 'CS'] },
-  { id: 'uart-gps', from: 'gps', to: 'mcuA', protocol: 'uart', lines: ['TX→RX'] },
-  { id: 'uart-ab', from: 'mcuA', to: 'mcuB', protocol: 'uart', lines: ['TX', 'RX'] },
-  { id: 'ble', from: 'mcuB', to: 'phone', protocol: 'ble' },
-  { id: 'wifi', from: 'mcuB', to: 'router', protocol: 'wifi' },
-  { id: 'lora', from: 'mcuB', to: 'lora', protocol: 'lora' },
-  { id: 'net-phone', from: 'phone', to: 'cloud', protocol: 'net', quiet: true },
-  { id: 'net-router', from: 'router', to: 'cloud', protocol: 'net' },
-  { id: 'net-lora', from: 'lora', to: 'cloud', protocol: 'net', quiet: true },
+  { id: 'i2c', from: 'mcuA', to: 'temp', protocol: 'i2c', duplex: 'half', lines: ['SCL', 'SDA'], live: true },
+  { id: 'spi', from: 'mcuA', to: 'imu', protocol: 'spi', duplex: 'full', lines: ['SCK', 'MOSI', 'MISO', 'CS'] },
+  { id: 'uart-gps', from: 'gps', to: 'mcuA', protocol: 'uart', duplex: 'simplex', lines: ['TX→RX'] },
+  { id: 'uart-ab', from: 'mcuA', to: 'mcuB', protocol: 'uart', duplex: 'full', lines: ['TX', 'RX'] },
+  { id: 'ble', from: 'mcuB', to: 'phone', protocol: 'ble', duplex: 'half' },
+  { id: 'wifi', from: 'mcuB', to: 'router', protocol: 'wifi', duplex: 'half' },
+  { id: 'lora', from: 'mcuB', to: 'lora', protocol: 'lora', duplex: 'half' },
+  { id: 'net-phone', from: 'phone', to: 'cloud', protocol: 'net', duplex: 'full', quiet: true },
+  { id: 'net-router', from: 'router', to: 'cloud', protocol: 'net', duplex: 'full' },
+  { id: 'net-lora', from: 'lora', to: 'cloud', protocol: 'net', duplex: 'full', quiet: true },
 ];
+
+export const DUPLEX = {
+  simplex: 'One way only',
+  half: 'Both ways, one at a time (half-duplex)',
+  full: 'Both ways at once (full-duplex)',
+};
+
+export const HOME = Object.fromEntries(DEVICES.map((d) => [d.id, [...d.at]]));
 
 export const device = (id) => DEVICES.find((d) => d.id === id);
