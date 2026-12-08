@@ -123,3 +123,69 @@ function accelResult(bytes, mode) {
   if (mode === 'wrong-mode') return { bad: `${g.toFixed(3)} g?`, calc: `${raw}: every bit read one place early` };
   return { big: `${g.toFixed(3)} g`, calc: `${raw} → ${(bytes[0] << 8) | bytes[1]} / 16384` };
 }
+
+/**
+ * MCU A draws on a colour TFT display (ILI9341-style) over 4-wire SPI: SCK, MOSI, D/C, CS.
+ * There is no MISO: the display only listens. D/C low = the byte is a command, D/C high = data.
+ * The MCU sends the command 0x2C (Memory Write), then two pixels in RGB565, high byte first.
+ *
+ * mode: 'ok' | 'dc-low' (D/C stuck low: the pixel bytes are taken as commands)
+ *       | 'no-cs' (CS never goes low: the display ignores the clock).
+ */
+export function displayWrite({ mode = 'ok', pixels = [0x07e0, 0x001f] } = {}) {
+  const ticks = [];
+  const steps = [];
+  const fields = [];
+  const s = { cs: 1, dc: 1, sck: 0, mosi: 0, mosiOn: false, busy: false };
+  const put = () => ticks.push({ ...s });
+  const now = () => ticks.length;
+  const csOk = mode !== 'no-cs';
+
+  for (let i = 0; i < 4; i++) put();
+
+  const csLow = { name: 'CS↓', kind: 'start', by: 'mcu', t0: now(), bits: [], meaning: 'chip select: talk to the display', display: '' };
+  fields.push(csLow);
+  s.busy = true;
+  if (csOk) s.cs = 0;
+  put(); put();
+  csLow.t1 = now();
+  steps.push({ t0: csLow.t0, t1: now(), kind: 'start', field: 0, by: 'mcu', short: csOk ? 'CS low' : 'CS stays high',
+    text: csOk ? 'CS goes low: the MCU selects the display.' : 'CS is not connected, so it stays high: the display is never selected and ignores the clock.' });
+
+  const byte = (name, tag, value, isData, meaning) => {
+    const f = { name, kind: 'byte', row: true, tag, by: 'mcu', t0: now(), bits: [], value, meaning, display: hex(value) };
+    fields.push(f);
+    s.dc = isData && mode !== 'dc-low' ? 1 : 0;
+    for (let i = 7; i >= 0; i--) {
+      const t0 = now();
+      const b = (value >> i) & 1;
+      s.mosiOn = true; s.sck = 0; s.mosi = b;
+      put(); put();
+      s.sck = 1; put(); put();
+      f.bits.push(b);
+      const dcText = s.dc ? 'D/C is high, so the display stores it as data.' : isData ? 'D/C is stuck low, so the display wrongly takes it as a command.' : 'D/C is low, so the display reads it as a command.';
+      steps.push({ t0, t1: now(), kind: 'bit', field: fields.length - 1, by: 'mcu', value: b, short: `${tag} · MOSI bit ${i} = ${b}`,
+        text: `MOSI bit ${i} = ${b}, read by the display on the rising edge of SCK. ${dcText}` });
+    }
+    f.t1 = now();
+  };
+
+  byte('Command', 'CMD', 0x2c, false, '0x2C: Memory Write, "pixels follow"');
+  const names = ['Pixel 1 high', 'Pixel 1 low', 'Pixel 2 high', 'Pixel 2 low'];
+  pixels.flatMap((p) => [p >> 8, p & 0xff]).forEach((v, k) =>
+    byte(names[k] ?? `Data ${k + 1}`, 'DATA', v, true, `pixel ${(k >> 1) + 1}, ${k % 2 ? 'low' : 'high'} byte (RGB565)`));
+
+  s.sck = 0; s.mosiOn = false; put();
+  const csHigh = { name: 'CS↑', kind: 'stop', by: 'mcu', t0: now(), bits: [], meaning: 'release the display', display: '' };
+  fields.push(csHigh);
+  s.cs = 1; s.dc = 1; put(); put();
+  s.busy = false;
+  csHigh.t1 = now();
+  steps.push({ t0: csHigh.t0, t1: now(), kind: 'stop', field: fields.length - 1, by: 'mcu', short: 'CS high', text: 'CS goes high: the transfer is over.' });
+  for (let i = 0; i < 4; i++) put();
+
+  const result = mode === 'no-cs' ? { bad: 'Nothing drawn', calc: 'CS never went low, so the display ignored every byte' }
+    : mode === 'dc-low' ? { bad: 'Garbage on screen', calc: 'D/C stuck low: the pixel bytes were taken as commands' }
+    : { big: '2 pixels drawn', calc: pixels.map((p) => `0x${p.toString(16).toUpperCase().padStart(4, '0')}`).join(' ') + ' · green, blue in RGB565' };
+  return { ticks, steps, fields, duration: ticks.length, result };
+}

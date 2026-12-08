@@ -4,7 +4,7 @@
 
 import { WORLD_ID, ZONE_PLAN } from './world.js';
 
-const STORE = `protocol-world.zones.${WORLD_ID}`;
+const STORE = `protocol-world.zones.${WORLD_ID}.v2`;
 const PALETTE = ['#1971c2', '#0b8a5e', '#d9480f', '#6741d9', '#c2255c', '#0c8599', '#495057'];
 
 const inside = (p, r) => p[0] >= r.x && p[0] <= r.x + r.w && p[1] >= r.y && p[1] <= r.y + r.h;

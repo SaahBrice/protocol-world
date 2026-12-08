@@ -63,6 +63,11 @@ main { position: relative; height: 100%; }
 .zone-label { font: 600 12px var(--ui); fill: var(--z); cursor: grab; letter-spacing: 0.01em; }
 .zone-label.super { font-size: 11px; letter-spacing: 0.14em; }
 .zone-label.selected { fill: var(--focus); }
+.joint { cursor: move; stroke: transparent; stroke-width: 10; }
+.zone-handle { fill: #fff; stroke: var(--focus); cursor: nwse-resize; }
+.zone-handle.h-n, .zone-handle.h-s { cursor: ns-resize; }
+.zone-handle.h-w, .zone-handle.h-e { cursor: ew-resize; }
+.zone-handle.h-ne, .zone-handle.h-sw { cursor: nesw-resize; }
 .zone-preview { fill: rgba(25, 113, 194, 0.06); stroke: var(--focus); stroke-width: 1.5; stroke-dasharray: 5 4; pointer-events: none; }
 #world.zoning { cursor: crosshair; }
 #world.zoning .device, #world.zoning .label { cursor: crosshair; }

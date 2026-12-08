@@ -16,14 +16,30 @@ const BASE_PROTOCOLS = {
 
 // size: [width (x), depth (y), height (z)] in world units
 const IOT_DEVICES = [
-  { id: 'temp', icon: 'temp', name: 'Temperature sensor', tag: 'TEMP', kind: 'sensor', at: [-2.4, -4.6], size: [1.3, 1.3, 0.35],
-    role: 'I2C target at address 0x48. It measures the air and keeps the result in register 0x00.' },
-  { id: 'imu', icon: 'imu', name: 'Motion sensor (IMU)', tag: 'IMU', kind: 'sensor', at: [-2.6, 0.2], size: [1.3, 1.3, 0.35],
-    role: 'Accelerometer and gyroscope. Talks SPI because it has a lot of data to send, fast.' },
-  { id: 'gps', icon: 'gps', name: 'GPS module', tag: 'GPS', kind: 'sensor', at: [0, 3.2], size: [1.5, 1.5, 0.35],
+  { id: 'temp', icon: 'temp', name: 'Temperature sensor', tag: 'TEMP', kind: 'sensor', at: [0.6, -7], size: [1.3, 1.3, 0.35],
+    role: 'I2C target at address 0x48, on the shared SCL/SDA bus. It measures the air and keeps the result in register 0x00.' },
+  { id: 'j1', icon: 'node', name: 'I2C bus junction', tag: 'BUS', kind: 'junction', at: [4.4, -3.8], size: [0.3, 0.3, 0],
+    role: 'A point on the shared I2C bus where a sensor taps onto SCL and SDA. Every device sees every bit; only the one whose address is called answers.' },
+  { id: 'j2', icon: 'node', name: 'I2C bus junction', tag: 'BUS', kind: 'junction', at: [0.6, -3.8], size: [0.3, 0.3, 0],
+    role: 'A point on the shared I2C bus where a sensor taps onto SCL and SDA. Every device sees every bit; only the one whose address is called answers.' },
+  { id: 'hum', icon: 'humidity', name: 'Humidity sensor', tag: 'HUMIDITY', kind: 'sensor', at: [4.4, -7], size: [1.3, 1.3, 0.35],
+    role: 'I2C target at address 0x40, on the same two wires as the temperature sensor. Relative humidity is in register 0x01.' },
+  { id: 'light', icon: 'light', name: 'Light sensor', tag: 'LIGHT', kind: 'sensor', at: [-3.6, -3.8], size: [1.3, 1.3, 0.35],
+    role: 'I2C target at address 0x44, at the end of the same bus. The light level, in lux, is in register 0x00.' },
+  { id: 'baro', icon: 'pressure', name: 'Pressure sensor', tag: 'PRESSURE', kind: 'sensor', at: [-3.4, 6], size: [1.3, 1.3, 0.35],
+    role: 'Barometer at the end of the SPI bus. It shares SCK, MOSI and MISO with the IMU and the display, and has its own CS line from MCU A.' },
+  { id: 's1', icon: 'node', name: 'SPI bus junction', tag: 'BUS', kind: 'junction', at: [5.2, 6], size: [0.3, 0.3, 0],
+    role: 'A point on the shared SPI bus (SCK, MOSI, MISO) where a device taps on. Each device is picked by its own CS line, not by an address.' },
+  { id: 's2', icon: 'node', name: 'SPI bus junction', tag: 'BUS', kind: 'junction', at: [1.0, 6], size: [0.3, 0.3, 0],
+    role: 'A point on the shared SPI bus (SCK, MOSI, MISO) where a device taps on. Each device is picked by its own CS line, not by an address.' },
+  { id: 'lcd', icon: 'display', name: 'Colour display (TFT, 320×240)', tag: 'DISPLAY', kind: 'display', at: [10.6, 6], size: [5.6, 4.2, 0.35],
+    role: 'A 320×240 colour pixel display (TFT) on the SPI bus, enough for images and graphs. It takes SCK and MOSI from the bus but only listens, so it has no MISO. Its own CS selects it, and a D/C line tells it whether a byte is a command or pixel data.' },
+  { id: 'imu', icon: 'imu', name: 'Motion sensor (IMU)', tag: 'IMU', kind: 'sensor', at: [1.0, 2.0], size: [1.3, 1.3, 0.35],
+    role: 'Accelerometer and gyroscope on the shared SPI bus, picked by its own CS line. Talks SPI because it has a lot of data to send, fast.' },
+  { id: 'gps', icon: 'gps', name: 'GPS module', tag: 'GPS', kind: 'sensor', at: [-3.2, 0.6], size: [1.5, 1.5, 0.35],
     role: 'Sends position sentences as text over UART, once per second.' },
   { id: 'mcuA', icon: 'mcu', name: 'MCU A · sensor hub', tag: 'MCU A', kind: 'mcu', at: [5.2, 0], size: [2.1, 2.1, 0.45],
-    role: 'Microcontroller that reads every sensor (I2C controller, SPI controller, UART receiver).' },
+    role: 'Microcontroller that reads every sensor and drives the display: I2C controller for three sensors, SPI controller for two sensors and the display, UART receiver for the GPS.' },
   { id: 'mcuB', icon: 'mcu', name: 'MCU B · radio', tag: 'MCU B', kind: 'mcu', at: [10.4, 0], size: [2.1, 2.1, 0.45],
     role: 'Microcontroller with radios. Gets sensor data from MCU A and sends it to the cloud.' },
   { id: 'phone', icon: 'phone', name: 'Phone', tag: 'PHONE', kind: 'phone', at: [15.6, -3.6], size: [0.9, 1.6, 0.18],
@@ -42,10 +58,31 @@ const IOT_DEVICES = [
 //   'fwd' from → to, 'back' to → from, 'both' either way (one at a time).
 const w = (name, dir) => ({ name, dir });
 const IOT_LINKS = [
-  { id: 'i2c', from: 'mcuA', to: 'temp', protocol: 'i2c', duplex: 'half', live: true,
+  // one I2C bus: a single SCL/SDA pair leaves MCU A; the sensors tap onto it at junctions
+  { id: 'i2c', from: 'mcuA', to: 'j1', protocol: 'i2c', duplex: 'half', live: true, bus: 'i2c', names: false,
     wires: [w('SCL', 'fwd'), w('SDA', 'both')] },
-  { id: 'spi', from: 'mcuA', to: 'imu', protocol: 'spi', duplex: 'full', live: true,
-    wires: [w('SCK', 'fwd'), w('MOSI', 'fwd'), w('MISO', 'back'), w('CS', 'fwd')] },
+  { id: 'i2c-bus', from: 'j1', to: 'j2', protocol: 'i2c', duplex: 'half', live: true, bus: 'i2c', names: false, quiet: true,
+    wires: [w('SCL', 'fwd'), w('SDA', 'both')] },
+  { id: 'i2c-temp', from: 'j2', to: 'temp', protocol: 'i2c', duplex: 'half', live: true, bus: 'i2c', quiet: true,
+    wires: [w('SCL', 'fwd'), w('SDA', 'both')] },
+  { id: 'i2c-hum', from: 'j1', to: 'hum', protocol: 'i2c', duplex: 'half', live: true, bus: 'i2c', quiet: true,
+    wires: [w('SCL', 'fwd'), w('SDA', 'both')] },
+  { id: 'i2c-light', from: 'j2', to: 'light', protocol: 'i2c', duplex: 'half', live: true, bus: 'i2c', quiet: true,
+    wires: [w('SCL', 'fwd'), w('SDA', 'both')] },
+  // one SPI bus: SCK, MOSI and MISO are shared; each device has its own CS line from MCU A
+  { id: 'spi', from: 'mcuA', to: 's1', protocol: 'spi', duplex: 'full', live: true, bus: 'spi', names: false,
+    wires: [w('SCK', 'fwd'), w('MOSI', 'fwd'), w('MISO', 'back')] },
+  { id: 'spi-bus', from: 's1', to: 's2', protocol: 'spi', duplex: 'full', live: true, bus: 'spi', names: false, quiet: true,
+    wires: [w('SCK', 'fwd'), w('MOSI', 'fwd'), w('MISO', 'back')] },
+  { id: 'spi-imu', from: 's2', to: 'imu', protocol: 'spi', duplex: 'full', live: true, bus: 'spi', quiet: true,
+    wires: [w('SCK', 'fwd'), w('MOSI', 'fwd'), w('MISO', 'back')] },
+  { id: 'spi-baro', from: 's2', to: 'baro', protocol: 'spi', duplex: 'full', live: true, bus: 'spi', quiet: true,
+    wires: [w('SCK', 'fwd'), w('MOSI', 'fwd'), w('MISO', 'back')] },
+  { id: 'spi-lcd', from: 's1', to: 'lcd', protocol: 'spi', duplex: 'simplex', live: true, bus: 'spi', quiet: true,
+    wires: [w('SCK', 'fwd'), w('MOSI', 'fwd')] },
+  { id: 'cs-imu', from: 'mcuA', to: 'imu', protocol: 'spi', duplex: 'simplex', live: true, bus: 'spi', quiet: true, wires: [w('CS', 'fwd')] },
+  { id: 'cs-baro', from: 'mcuA', to: 'baro', protocol: 'spi', duplex: 'simplex', live: true, bus: 'spi', quiet: true, wires: [w('CS', 'fwd')] },
+  { id: 'ctl-lcd', from: 'mcuA', to: 'lcd', protocol: 'spi', duplex: 'simplex', live: true, bus: 'spi', quiet: true, wires: [w('D/C', 'fwd'), w('CS', 'fwd')] },
   { id: 'uart-gps', from: 'gps', to: 'mcuA', protocol: 'uart', duplex: 'simplex', live: true, wires: [w('TX', 'fwd')] },
   { id: 'uart-ab', from: 'mcuA', to: 'mcuB', protocol: 'uart', duplex: 'full', live: true, wires: [w('TX', 'fwd'), w('RX', 'back')] },
   { id: 'ble', from: 'mcuB', to: 'phone', protocol: 'ble', duplex: 'half', live: true, wires: [w(null, 'both')] },
@@ -65,12 +102,13 @@ export const DUPLEX = {
 // Which system to show: ?world=m31 | stiga | waste, otherwise the sensor-to-cloud overview.
 const IOT_ZONES = {
   groups: [
-    { name: 'Sensors', ids: ['temp', 'imu', 'gps'], pad: 62 },
+    { name: 'Sensors', ids: ['temp', 'hum', 'light', 'j1', 'j2', 'imu', 'baro', 's2', 'gps'], pad: 62 },
+    { name: 'Display', ids: ['lcd'], pad: 58 },
     { name: 'Microcontrollers', ids: ['mcuA', 'mcuB'], pad: 66 },
     { name: 'Gateways', ids: ['phone', 'router', 'lora'], pad: 60 },
     { name: 'Cloud', ids: ['cloud'], pad: 96 },
   ],
-  supers: [{ name: 'Local', of: ['Sensors', 'Microcontrollers', 'Gateways'] }, { name: 'Online', of: ['Cloud'] }],
+  supers: [{ name: 'Local', of: ['Sensors', 'Display', 'Microcontrollers', 'Gateways'] }, { name: 'Online', of: ['Cloud'] }],
 };
 const asked = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('world') : null;
 export const WORLD_ID = asked && SYSTEMS[asked] ? asked : 'iot';

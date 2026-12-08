@@ -18,7 +18,7 @@ const hex = (v) => '0x' + v.toString(16).toUpperCase().padStart(2, '0');
  *   steps[i]  = { t0, t1, kind, field, value?, text }   one thing to explain
  *   fields[i] = { name, kind, by, t0, t1, value?, bits[], meaning }
  */
-export function registerRead({ address = 0x48, register = 0x00, data = [0x19, 0x60], present = true } = {}) {
+export function registerRead({ address = 0x48, register = 0x00, data = [0x19, 0x60], present = true, quantity = 'temperature' } = {}) {
   const ticks = [];
   const steps = [];
   const fields = [];
@@ -110,20 +110,20 @@ export function registerRead({ address = 0x48, register = 0x00, data = [0x19, 0x
     stop('STOP: the MCU gives up and frees the bus.');
   } else {
     ack('sensor', true, `ACK: the sensor at ${hex(address)} pulls SDA low. "I'm here, go on."`);
-    byte('Register', 'register', 'mcu', register, `${hex(register)}: the temperature register`, (i, v) =>
-      `Register bit ${i} = ${v}. The MCU says which register it wants: ${hex(register)} holds the temperature.`);
+    byte('Register', 'register', 'mcu', register, `${hex(register)}: the ${quantity} register`, (i, v) =>
+      `Register bit ${i} = ${v}. The MCU says which register it wants: ${hex(register)} holds the ${quantity}.`);
     ack('sensor', true, 'ACK: the sensor got the register number.');
     start(true);
     addressAndRw(1);
     ack('sensor', true, 'ACK: the sensor is ready to send.');
     data.forEach((d, k) => {
       const last = k === data.length - 1;
-      byte(k === 0 ? 'Data MSB' : 'Data LSB', 'data', 'sensor', d, `${hex(d)}: ${k === 0 ? 'high' : 'low'} byte of the temperature`, (i, v) =>
-        `Temperature bit ${i} = ${v}, sent by the sensor. The MCU still drives the clock.`);
+      byte(k === 0 ? 'Data MSB' : 'Data LSB', 'data', 'sensor', d, `${hex(d)}: ${k === 0 ? 'high' : 'low'} byte of the ${quantity}`, (i, v) =>
+        `${quantity[0].toUpperCase() + quantity.slice(1)} bit ${i} = ${v}, sent by the sensor. The MCU still drives the clock.`);
       if (last) ack('mcu', false, 'NACK from the MCU: "that is all I need."');
       else ack('mcu', true, 'ACK from the MCU: "got it, send the next byte."');
     });
-    stop('STOP: SDA rises while SCL is high. The bus is free; the MCU now knows the temperature.');
+    stop(`STOP: SDA rises while SCL is high. The bus is free; the MCU now knows the ${quantity}.`);
   }
 
   talker = null;

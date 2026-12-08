@@ -1,7 +1,7 @@
 // Checks the SPI timeline against mode 0 rules with a decoder that only looks at the wires.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { accelRead, decodeMiso, decodeMosi, accelG } from '../js/protocols/spi.js';
+import { accelRead, decodeMiso, decodeMosi, accelG, displayWrite } from '../js/protocols/spi.js';
 
 test('the MCU sends the read command, then dummies; the IMU answers 0x40 0x00 = 1 g', () => {
   const r = accelRead();
@@ -43,4 +43,14 @@ test('wrong clock mode shifts every bit one place', () => {
   // 0x40 0x00 sampled one bit early: the first bit is the line's previous level (high)
   assert.deepEqual(r.read, [0xa0, 0x00]);
   assert.notEqual(accelG(r.read), 1);
+});
+
+
+
+test('the display gets the Memory Write command with D/C low, then pixels with D/C high', () => {
+  const tl = displayWrite();
+  assert.deepEqual(decodeMosi(tl.ticks), [0x2c, 0x07, 0xe0, 0x00, 0x1f]);
+  const dcAtEdges = tl.ticks.filter((t, i) => i && t.cs === 0 && tl.ticks[i - 1].sck === 0 && t.sck === 1).map((t) => t.dc);
+  assert.deepEqual(dcAtEdges, [...Array(8).fill(0), ...Array(32).fill(1)]);
+  assert.ok(tl.ticks.every((t) => !('miso' in t)), 'the display has no MISO');
 });

@@ -69,6 +69,9 @@ const GLYPH = {
   thermo: '<path d="M0-5.5v6.3"/><circle cx="0" cy="3" r="2.6" fill="#e03131" stroke="#1c2430"/><path d="M-2.2-5.5a2.2 2.2 0 0 1 4.4 0v6"/>',
   axes: '<path d="M0 0V-6M0 0l5.2 3M0 0l-5.2 3"/><path d="M-1.6-4.4L0-6l1.6 1.6"/>',
   pin: '<path d="M0 6s-4.2-4.3-4.2-7.4a4.2 4.2 0 0 1 8.4 0C4.2 1.7 0 6 0 6z"/><circle cx="0" cy="-1.5" r="1.4"/>',
+  drop: '<path d="M0-6C-1.5-3.6-4 -0.8-4 1.6a4 4 0 0 0 8 0C4-0.8 1.5-3.6 0-6z" fill="#74c0fc"/>',
+  sun: '<circle cx="0" cy="0" r="2.4" fill="#fcc419"/><path d="M0-6v1.6M0 4.4V6M-6 0h1.6M4.4 0H6M-4.2-4.2l1.1 1.1M3.1 3.1l1.1 1.1M-4.2 4.2l1.1-1.1M3.1-3.1l1.1-1.1"/>',
+  gauge: '<path d="M-5 2.5a5 5 0 1 1 10 0"/><path d="M0 2.5L2.6-2" stroke="#e03131"/><circle cx="0" cy="2.5" r="0.9" fill="#1c2430"/>',
 };
 
 function mcu() {
@@ -99,6 +102,41 @@ function breakout(glyph, chip) {
 
 const temp = () => breakout(GLYPH.thermo, box(-0.25, -0.2, 0.42, 0.36, 0.1, 0.13, CHIP) + box(0.45, -0.25, 0.22, 0.16, 0.08, 0.13, ['#e8d9b0', '#cdbd92', '#b8a87e']));
 const imu = () => breakout(GLYPH.axes, qfp(0, -0.2, 0.62, 0.13));
+const humidity = () => breakout(GLYPH.drop, box(-0.2, -0.2, 0.4, 0.4, 0.1, 0.13, ['#e9edf2', '#c3cad3', '#a9b2bd']) + box(0.45, -0.25, 0.22, 0.16, 0.08, 0.13, ['#e8d9b0', '#cdbd92', '#b8a87e']));
+const light = () => breakout(GLYPH.sun, box(0, -0.2, 0.5, 0.5, 0.1, 0.13, CHIP) + box(0, -0.2, 0.26, 0.26, 0.01, 0.23, ['#f1e7c2', '#f1e7c2', '#f1e7c2']));
+const pressure = () => breakout(GLYPH.gauge, box(-0.1, -0.2, 0.5, 0.5, 0.18, 0.13, METAL, '#8d97a3') + ellipse(-0.1, -0.2, 0.32, 0.06, '#2b333d'));
+
+/** A colour pixel display (TFT, 320x240) on its module: a big screen showing a picture. */
+function display() {
+  const w = 4.8;
+  const d = 3.5;
+  const z = 0.13;
+  const zs = z + 0.12;
+  // picture area on the screen, in image coordinates u (left→right) and v (top→bottom), 0..1
+  const [x0, x1, y0, y1] = [-2.05, 1.95, -1.55, 1.0];
+  const at = (u, v, dz = 0) => P(x0 + u * (x1 - x0), y0 + v * (y1 - y0), zs + dz);
+  const shape = (uv, fill, dz) => `<polygon points="${pts(uv.map(([u, v]) => at(u, v, dz)))}" fill="${fill}"/>`;
+  const band = (v0, v1, fill, dz) => shape([[0, v0], [1, v0], [1, v1], [0, v1]], fill, dz);
+  const sun = [];
+  for (let i = 0; i < 20; i++) { const a = (i / 20) * Math.PI * 2; sun.push([0.7 + Math.cos(a) * 0.08, 0.36 + Math.sin(a) * 0.11]); }
+  let grid = '';
+  for (let i = 1; i < 16; i++) { const [p, q] = [at(i / 16, 0, 0.006), at(i / 16, 1, 0.006)]; grid += `<line x1="${p[0].toFixed(1)}" y1="${p[1].toFixed(1)}" x2="${q[0].toFixed(1)}" y2="${q[1].toFixed(1)}"/>`; }
+  for (let j = 1; j < 12; j++) { const [p, q] = [at(0, j / 12, 0.006), at(1, j / 12, 0.006)]; grid += `<line x1="${p[0].toFixed(1)}" y1="${p[1].toFixed(1)}" x2="${q[0].toFixed(1)}" y2="${q[1].toFixed(1)}"/>`; }
+  return '<g transform="scale(1.2)">' + shadow(w, d)
+    + box(0, 0, w, d, z, 0, BREAKOUT, '#1e3150')
+    + header(-0.1, 1.5, 2.8, 10, z)
+    + box(-0.05, -0.27, 4.3, 2.85, 0.12, z, ['#10151c', '#0c1015', '#080b0f'])
+    + band(0, 0.22, '#2b3f8c', 0.001) + band(0.22, 0.42, '#5a63b8', 0.001) + band(0.42, 0.58, '#e8778a', 0.001) + band(0.58, 0.66, '#f7b267', 0.001)
+    + shape(sun, '#ffe066', 0.002)
+    + shape([[0, 0.66], [0.18, 0.4], [0.33, 0.58], [0.5, 0.3], [0.72, 0.62], [0.86, 0.48], [1, 0.62], [1, 0.75], [0, 0.75]], '#3b3561', 0.003)
+    + shape([[0, 0.75], [1, 0.75], [1, 1], [0, 1]], '#2b6f6a', 0.003)
+    + shape([[0.12, 0.82], [0.6, 0.82], [0.66, 0.88], [0.08, 0.88]], '#7cc6c0', 0.004)
+    + `<g stroke="rgba(0,0,0,0.08)" stroke-width="0.4">${grid}</g>`
+    + poly([at(0, 0, 0.007), at(0.35, 0, 0.007), at(0, 0.45, 0.007)], 'rgba(255,255,255,0.1)') + '</g>';
+}
+
+/** A junction on a shared bus: where a device taps onto the wires. */
+const node = () => '<circle r="9" fill="transparent"/>';
 
 function gps() {
   const w = 2.1;
@@ -267,6 +305,11 @@ export const ICONS = {
   mcu: { draw: mcu, reach: 46 },
   temp: { draw: temp, reach: 26 },
   imu: { draw: imu, reach: 26 },
+  humidity: { draw: humidity, reach: 26 },
+  light: { draw: light, reach: 26 },
+  pressure: { draw: pressure, reach: 26 },
+  display: { draw: display, reach: 62 },
+  node: { draw: node, reach: 0 },
   gps: { draw: gps, reach: 30 },
   phone: { draw: phone, reach: 22 },
   router: { draw: router, reach: 30 },

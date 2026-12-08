@@ -9,7 +9,7 @@ import { DEVICES, HOME, LINKS, WORLD_ID } from './world.js';
 import { Zones } from './zones.js';
 
 const $ = (s) => document.querySelector(s);
-const STORE = `protocol-world.layout.${WORLD_ID}`;
+const STORE = `protocol-world.layout.${WORLD_ID}.v2`; // v2: the shared I2C bus and the display
 
 // where the devices were left last time
 try {
@@ -20,14 +20,19 @@ const saveLayout = () => localStorage.setItem(STORE, JSON.stringify(Object.fromE
 
 // one playback per live link; they all play together
 const liveHere = new Set(LINKS.filter((l) => l.live).map((l) => l.id));
+// links of one shared bus (same `bus` key) share one playback: they carry the same signals
+const busSims = new Map();
 const sims = new Map(Object.entries(SPECS).filter(([id]) => liveHere.has(id)).map(([id, spec]) => {
+  const bus = LINKS.find((l) => l.id === id).bus;
+  if (bus && busSims.has(bus)) return [id, busSims.get(bus)];
   const sim = new Sim(spec.make);
   sim.scenario = 'ok';
   sim.options = { ...spec.scenarios[0].options };
   sim.reset();
+  if (bus) busSims.set(bus, sim);
   return [id, sim];
 }));
-const all = () => [...sims.values()];
+const all = () => [...new Set(sims.values())];
 const anyPlaying = () => all().some((s) => s.playing);
 /** The link that Step and Restart act on: the one being inspected, else I2C. */
 const focus = () => sims.get(scene.selected?.type === 'link' && sims.has(scene.selected.id) ? scene.selected.id : [...sims.keys()][0]);
@@ -124,7 +129,7 @@ function render() {
     const live = sim.t < sim.tl.duration && step && step.t1 > sim.t - 2;
     const talking = live ? (step.by === 'mcu' ? 'from' : 'to') : '';
     if (SPECS[id].radio) scene.drawPackets(id, sim.tl, sim.t);
-    else scene.drawWave(id, sim.tl, sim.t, SPECS[id].signals(sim.tl, talking));
+    else scene.drawWave(id, sim.tl, sim.t, SPECS[id].signals(sim.tl, talking, sim.t));
   }
   inspector.update();
   const playing = all().some((s) => s.playing && s.stopAt === null);

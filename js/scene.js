@@ -60,6 +60,26 @@ function linkGeometry(l) {
   return { s, e, dir, n };
 }
 
+/**
+ * Where wire i of link l meets the bus at junction J. The bus line through J is the link coming
+ * into J (or, for that incoming link itself, the bus segment leaving J). Its wire i runs parallel
+ * to it at the same offset; the meeting point is where the two lines cross.
+ */
+function joinAt(J, l, dir, p, i, gap) {
+  const ref = l.to === J
+    ? LINKS.find((x) => x.from === J && x.names === false)
+    : LINKS.find((x) => x.to === J);
+  if (!ref || ref === l) return null;
+  const rg = linkGeometry(ref);
+  const k = ref.wires.length;
+  const c = screenOf(device(J));
+  const q = [c[0] + rg.n[0] * (i - (k - 1) / 2) * gap, c[1] + rg.n[1] * (i - (k - 1) / 2) * gap];
+  const cross = dir[0] * rg.dir[1] - dir[1] * rg.dir[0];
+  if (Math.abs(cross) < 0.05) return null;
+  const t = ((q[0] - p[0]) * rg.dir[1] - (q[1] - p[1]) * rg.dir[0]) / cross;
+  return [p[0] + dir[0] * t, p[1] + dir[1] * t];
+}
+
 export class Scene {
   constructor(svg, { onPick, onMoved, zones, onZoneDrawn }) {
     this.svg = svg;
@@ -159,11 +179,15 @@ export class Scene {
     const k = l.wires.length;
     // a wide invisible band makes the whole bundle easy to click
     el('path', { d: `M${pt(geo.s)} L${pt(geo.e)}`, class: 'hit', 'stroke-width': Math.max(18, gap * k + 10) }, g);
+    const joints = [];
     const wires = l.wires.map((w, i) => {
       const off = (i - (k - 1) / 2) * gap;
       let a = [geo.s[0] + geo.n[0] * off, geo.s[1] + geo.n[1] * off];
       let b = [geo.e[0] + geo.n[0] * off, geo.e[1] + geo.n[1] * off];
-      if (w.name) {
+      // at a bus junction, wire i meets wire i of the bus line (SCL on SCL, SDA on SDA)
+      if (device(l.from).kind === 'junction') { const j = joinAt(l.from, l, geo.dir, a, i, gap); if (j) { a = j; joints.push([...a, l.from]); } }
+      if (device(l.to).kind === 'junction') { const j = joinAt(l.to, l, geo.dir, b, i, gap); if (j) { b = j; joints.push([...b, l.to]); } }
+      if (w.name && l.names !== false) {
         // the name is part of the arrow, written along the wire next to the sensor
         const room = w.name.length * 5.3 + 8;
         // always at the sensor's end of the link (between two MCUs: at the receiving one)
@@ -183,11 +207,22 @@ export class Scene {
         this.inlineLabels.push(c);
       }
       const path = el('path', { d: `M${pt(a)} L${pt(b)}`, class: p.kind === 'wired' ? 'wire' : 'air' }, g);
-      if (w.dir === 'fwd' || w.dir === 'both') path.setAttribute('marker-end', this.marker(p.color));
-      if (w.dir === 'back' || w.dir === 'both') path.setAttribute('marker-start', this.marker(p.color));
+      // no arrowhead where a wire runs on into a bus junction: the bus continues there
+      const noEnd = device(l.to).kind === 'junction';
+      // ...except a wire that only flows back onto the bus (MISO): its head shows it joining the bus
+      const noStart = device(l.from).kind === 'junction' && !(w.dir === 'back' && l.names !== false);
+      if (!noEnd && (w.dir === 'fwd' || w.dir === 'both')) path.setAttribute('marker-end', this.marker(p.color));
+      if (!noStart && (w.dir === 'back' || w.dir === 'both')) path.setAttribute('marker-start', this.marker(p.color));
       this.segments.push([a, b]);
-      return { ...w, a, b, off, path };
+      return { ...w, a, b, off, path, noEnd, noStart };
     });
+
+    // the dots where wires join a bus: drag one to move that junction (and its wires)
+    for (const [x, y, node] of joints) {
+      const c = el('circle', { cx: x.toFixed(1), cy: y.toFixed(1), r: 3, class: 'joint', fill: p.color, 'data-node': node }, g);
+      c.addEventListener('pointerdown', (e) => { e.stopPropagation(); this.startDrag(e, device(node)); });
+      c.addEventListener('click', (e) => e.stopPropagation());
+    }
 
     if (!l.quiet) this.tags.push({ text: p.name, cls: 'link-tag', color: p.color, id: l.id, geo, side: 0, at: [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74], dist: [(gap * (k - 1)) / 2 + 14, (gap * (k - 1)) / 2 + 24, (gap * (k - 1)) / 2 + 36] });
 
@@ -355,7 +390,7 @@ export class Scene {
       return t;
     };
 
-    for (const d of DEVICES.filter((x) => !this.zones.removed.has(x.id))) {
+    for (const d of DEVICES.filter((x) => !this.zones.removed.has(x.id) && x.kind !== 'junction')) {
       const r = devBoxes.find((b) => b.id === d.id).r;
       const cx = r.x + r.w / 2;
       const half = d.tag.length * 3.8;
@@ -418,6 +453,14 @@ export class Scene {
       }
       if (this.drag || e.target.closest('.device, .link, .label, .link-tag')) return;
       try { this.svg.setPointerCapture(e.pointerId); } catch { /* synthetic */ }
+      const handle = e.target.closest('[data-handle]');
+      if (handle) {
+        // a handle of the selected zone: resize it (what it contains is decided by where things are)
+        const z = this.zones.get(handle.dataset.for);
+        this.resizing = { z, edge: handle.dataset.handle, start: this.svgPoint(e), r0: { x: z.x, y: z.y, w: z.w, h: z.h } };
+        e.preventDefault();
+        return;
+      }
       const zone = e.target.closest('[data-zone]')?.dataset.zone ?? null;
       if (zone) {
         // grabbing a zone's border or name: it moves with everything inside it
@@ -434,6 +477,26 @@ export class Scene {
       this.pan = { start: [e.clientX, e.clientY], view: { ...this.view }, scale: 1 / this.svg.getScreenCTM().a, moved: false };
     });
     this.svg.addEventListener('pointermove', (e) => {
+      const rs = this.resizing;
+      if (rs) {
+        const [px, py] = this.svgPoint(e);
+        const dx = px - rs.start[0];
+        const dy = py - rs.start[1];
+        const MIN = 48;
+        let { x, y, w, h } = rs.r0;
+        if (rs.edge.includes('w')) { const nx = Math.min(x + dx, x + w - MIN); w += x - nx; x = nx; }
+        if (rs.edge.includes('e')) w = Math.max(MIN, w + dx);
+        if (rs.edge.includes('n')) { const ny = Math.min(y + dy, y + h - MIN); h += y - ny; y = ny; }
+        if (rs.edge.includes('s')) h = Math.max(MIN, h + dy);
+        Object.assign(rs.z, { x, y, w, h });
+        rs.moved = true;
+        this.svg.classList.add('dragging');
+        if (!pending) {
+          pending = true;
+          requestAnimationFrame(() => { pending = false; this.build(false); this.onMoved?.(false); });
+        }
+        return;
+      }
       const zd = this.zoneDrag;
       if (zd) {
         if (!zd.moved && Math.hypot(e.clientX - zd.client[0], e.clientY - zd.client[1]) < 4) return;
@@ -482,6 +545,13 @@ export class Scene {
       }
     });
     const end = (e) => {
+      if (this.resizing) {
+        const { moved } = this.resizing;
+        this.resizing = null;
+        this.svg.classList.remove('dragging');
+        if (moved) { this.zones.save(); this.onMoved?.(true); }
+        return;
+      }
       if (this.zoneDrag) {
         const { id, moved } = this.zoneDrag;
         this.zoneDrag = null;
@@ -519,9 +589,28 @@ export class Scene {
   select(sel) {
     this.selected = sel;
     for (const e of this.svg.querySelectorAll('.selected')) e.classList.remove('selected');
+    this.root?.querySelector('.zone-handles')?.remove();
     if (!sel) return;
     const attr = sel.type === 'zone' ? 'data-zone' : 'data-id';
     for (const e of this.svg.querySelectorAll(`[${attr}="${sel.id}"]`)) e.classList.add('selected');
+    if (sel.type === 'zone') this.drawHandles(sel.id);
+  }
+
+  /** Square handles on the corners and sides of a selected zone: drag one to resize the zone. */
+  drawHandles(id) {
+    this.root.querySelector('.zone-handles')?.remove();
+    const z = this.zones.get(id);
+    if (!z) return;
+    const g = el('g', { class: 'zone-handles' }, this.root);
+    const k = 1 / (this.svg.getScreenCTM()?.a || 1);
+    const s = 9 * k;
+    const xs = { w: z.x, c: z.x + z.w / 2, e: z.x + z.w };
+    const ys = { n: z.y, c: z.y + z.h / 2, s: z.y + z.h };
+    for (const v of ['n', 'c', 's']) for (const h of ['w', 'c', 'e']) {
+      if (v === 'c' && h === 'c') continue;
+      const edge = (v === 'c' ? '' : v) + (h === 'c' ? '' : h);
+      el('rect', { x: xs[h] - s / 2, y: ys[v] - s / 2, width: s, height: s, rx: 2 * k, 'stroke-width': 1.5 * k, class: `zone-handle h-${edge}`, 'data-handle': edge, 'data-for': id }, g);
+    }
   }
 
   /** Screen rectangle of a device or link, to open the inspector next to it. */
@@ -580,8 +669,8 @@ export class Scene {
         const active = sig.active();
         if (wire.active !== active) {
           wire.active = active;
-          wire.path.setAttribute('marker-end', this.marker(w.color, active === 'from' ? '-on' : active === 'to' ? '-dim' : ''));
-          wire.path.setAttribute('marker-start', this.marker(w.color, active === 'to' ? '-on' : active === 'from' ? '-dim' : ''));
+          if (!wire.noEnd) wire.path.setAttribute('marker-end', this.marker(w.color, active === 'from' ? '-on' : active === 'to' ? '-dim' : ''));
+          if (!wire.noStart) wire.path.setAttribute('marker-start', this.marker(w.color, active === 'to' ? '-on' : active === 'from' ? '-dim' : ''));
         }
       }
     });

@@ -21,3 +21,21 @@ test('every spec builds every scenario and finishes with a result', () => {
     }
   }
 });
+
+test('the SPI bus: one CS low at a time, the display never drives MISO, every piece in step', () => {
+  const tl = SPECS.spi.make({});
+  for (const t of tl.ticks) if (t.cs === 0) assert.ok(['imu', 'baro', 'lcd'].includes(t.dev));
+  assert.deepEqual([...new Set(tl.ticks.filter((t) => t.cs === 0).map((t) => t.dev))], ['imu', 'baro', 'lcd']);
+  assert.ok(tl.ticks.filter((t) => t.dev === 'lcd').every((t) => !t.misoOn), 'the display only listens');
+  const cs = SPECS['cs-baro'].signals(tl)[0];
+  assert.ok(tl.ticks.filter((t) => t.dev !== 'baro').every((t) => cs.level(t) === 1), 'pressure CS stays high while others talk');
+  assert.match(SPECS.spi.result(tl).big, /g · 1013\.25 hPa · 2 pixels drawn/);
+});
+
+test('the I2C bus reads three sensors in turn, by address, and every segment plays the same signals', () => {
+  const segs = ['i2c', 'i2c-bus', 'i2c-hum', 'i2c-temp', 'i2c-light'].map((id) => SPECS[id].make({}));
+  const addr = segs[0].fields.filter((f) => f.kind === 'address').map((f) => f.value);
+  assert.deepEqual(addr, [0x48, 0x48, 0x40, 0x40, 0x44, 0x44]); // write register, then read, per sensor
+  for (const s of segs) assert.deepEqual(s.ticks.map((t) => [t.scl, t.sda]), segs[0].ticks.map((t) => [t.scl, t.sda]));
+  assert.match(SPECS.i2c.result(segs[0]).big, /°C · 50\.0 % RH · 88\.8 lux/);
+});
